@@ -13,6 +13,8 @@ nezávisle na tom, odkud XML vzniklo. CSV ani Pascal/DOS se nemění.
   V takovém případě musí ISDS potvrdit i shodu IČO držitele s organizací.
 - Výslovné potvrzení uživatelem; heslo se neukládá.
 - HTTPS/TLS, pevné domény testovacího a produkčního ISDS, bez přesměrování.
+  Testovací provoz používá `ws1.czebox.cz`, produkční
+  `ws1.mojedatovaschranka.cz`.
 - Záznam pokusu před voláním CreateMessage. Dialog zobrazuje historii
   období z databáze organizace včetně otisků XML a dostupných dmID.
 - Po pokusu o CreateMessage je stejný otisk XML v organizaci blokovaný

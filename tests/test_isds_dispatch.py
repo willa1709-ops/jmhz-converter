@@ -187,3 +187,32 @@ def test_organization_without_registered_box_requires_matching_owner_ico(tmp_pat
     post = fake_transport(lambda *args: positive_reply())
     result = send(w, p, "user", "secret", confirmed=True, confirmed_hash=p.xml_sha256, post=post)
     assert result["dm_id"] == "123456789"
+
+
+@pytest.mark.parametrize(
+    ("environment", "host"),
+    [("test", "ws1.czebox.cz"), ("production", "ws1.mojedatovaschranka.cz")],
+)
+def test_transport_uses_isds_host_and_service_path(monkeypatch, environment, host):
+    from app.core import isds_dispatch
+
+    calls = []
+
+    class Connection:
+        def __init__(self, address, **kwargs):
+            calls.append(("host", address))
+
+        def request(self, method, path, payload, headers):
+            calls.append(("request", method, path, payload))
+
+        def getresponse(self):
+            return SimpleNamespace(status=200, read=lambda limit: b"<reply/>")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(isds_dispatch, "HTTPSConnection", Connection)
+    for management, path in [(True, "/DS/DsManage"), (False, "/DS/dz")]:
+        assert isds_dispatch.transport(b"<request/>", "user", "secret", environment,
+                                       management=management) == b"<reply/>"
+        assert calls[-2:] == [("host", host), ("request", "POST", path, b"<request/>")]

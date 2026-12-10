@@ -16,7 +16,7 @@ from app.core.xml_support import parse_local_xml
 RECIPIENT = "iie254d"
 ISDS_NS = "http://isds.czechpoint.cz/v20"
 SOAP_NS = "http://schemas.xmlsoap.org/soap/envelope/"
-ENDPOINTS = {"test": "ws1.datovka-test.gov.cz", "production": "ws1.datovka.gov.cz"}
+ENDPOINTS = {"test": "ws1.czebox.cz", "production": "ws1.mojedatovaschranka.cz"}
 MAX_XML = 18 * 1024 * 1024
 MAX_REPLY = 1024 * 1024
 CREATE_PERMISSION = 0x4

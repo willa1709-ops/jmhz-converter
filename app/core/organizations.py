@@ -146,6 +146,7 @@ class OrganizationWorkspace:
             db.execute("CREATE TABLE IF NOT EXISTS monthly_checks (import_id TEXT NOT NULL, analysis_index INTEGER NOT NULL, employer_id TEXT NOT NULL REFERENCES employer_imports(id), profile TEXT NOT NULL, parameters TEXT NOT NULL, report TEXT NOT NULL, PRIMARY KEY(import_id,analysis_index), FOREIGN KEY(import_id,analysis_index) REFERENCES analyses(import_id,analysis_index))")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS drafts_id_import ON drafts(id,import_id)")
             db.execute("CREATE TABLE IF NOT EXISTS processing_receipts (id TEXT PRIMARY KEY, import_id TEXT NOT NULL REFERENCES imports(id), draft_id TEXT NOT NULL, created_at TEXT NOT NULL, sha256 TEXT NOT NULL, kind TEXT NOT NULL, context TEXT NOT NULL, report TEXT NOT NULL, content BLOB NOT NULL, UNIQUE(draft_id,sha256), FOREIGN KEY(draft_id,import_id) REFERENCES drafts(id,import_id))")
+            db.execute("CREATE INDEX IF NOT EXISTS processing_receipts_sha256 ON processing_receipts(sha256)")
             from app.core.remediation import ensure_tables
             ensure_tables(db)
             db.commit()
@@ -221,10 +222,10 @@ class OrganizationWorkspace:
         return self.get_import(organization_id, identity)
 
     def import_file(self, organization_id, period, path, encoding="auto", delimiter="auto"):
-        from app.core.input import read_csv, read_xlsx
+        from app.core.input import read_source_snapshot
         self.organization(organization_id)
-        source = read_xlsx(path) if path.suffix.lower() == ".xlsx" else read_csv(path, encoding, delimiter)
-        return self.import_table(organization_id, period, source, hashlib.sha256(path.read_bytes()).hexdigest())
+        source, digest = read_source_snapshot(path, encoding, delimiter)
+        return self.import_table(organization_id, period, source, digest)
 
     def get_import(self, organization_id, import_id):
         with self._data(organization_id) as db:
@@ -479,12 +480,13 @@ class OrganizationWorkspace:
         return row[0]
 
     def write_draft(self, organization_id, import_id, draft_id):
+        from app.core.private_files import write_private
+
         content = self.draft_bytes(organization_id, import_id, draft_id)
         target = self.organization_directory(organization_id) / "drafts"
         if target.is_symlink():
             raise ValueError("Adresář pracovního XML nesmí být symlink.")
-        target.mkdir(exist_ok=True)
+        target.mkdir(mode=0o700, exist_ok=True)
         path = target / (draft_id + ".draft.xml")
-        with path.open("xb") as handle:
-            handle.write(content)
+        write_private(path, content)
         return path

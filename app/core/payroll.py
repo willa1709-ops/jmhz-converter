@@ -311,8 +311,8 @@ def main() -> int:
             if not args.parameters or not args.draft_output.name.lower().endswith(".draft.xml"):
                 raise ValueError("Zapisovat lze jen výslovný pracovní soubor po XSD kontrole.")
             if conversion is not None and conversion.draft_xml is not None:
-                with args.draft_output.open("xb") as handle:
-                    handle.write(conversion.draft_xml)
+                from app.core.private_files import write_private
+                write_private(args.draft_output, conversion.draft_xml)
         if bool(args.record_revision) != bool(args.scope):
             raise ValueError("Evidence revize potřebuje databázi i neosobní scope.")
         if args.record_revision and not result.issues and (not args.parameters or conversion is not None and conversion.xsd_valid):

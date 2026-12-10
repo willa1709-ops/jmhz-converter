@@ -246,6 +246,11 @@ def _method_checks(row, data, contract, context, header, counts, assessment, iss
             return None
     def fail(code, field, text):
         issue(row.number, field, "control_" + code, text, "official_control_" + code)
+    if (context.period.year, context.period.month) == (2027, 1):
+        for attribute in ("10311", "10312"):
+            if paths(attribute):
+                issue(row.number, attribute, "january_2027_attribute_omitted",
+                      "Tento údaj se v hlášení za leden 2027 nevyplňuje.", "MPSV_JMHZ_oznameni_10311_10312")
     if row.primary_pp is True and not paths("10286"):
         fail("321", "10286", "Primární PP musí obsahovat doloženou souhrnnou vrstvu; údaje jiných PP se automaticky nesčítají.")
     if row.primary_pp is False and any(p.startswith("bezPriznaku/souhrnDataZec/") for p in data):

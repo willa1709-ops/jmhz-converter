@@ -70,6 +70,26 @@ def run_case(case_data, rows=None):
     return prepare_employee_xml(table, numbered, profile, context, parameters, OFFICIAL)
 
 
+@pytest.mark.parametrize("attribute", ["10311", "10312"])
+def test_january_2027_forbids_notified_annual_tax_fields_even_if_zero(attribute):
+    numbered, profile, row, _, parameters = case(2027)
+    row.update(period="2027-01", target_10354="2027-01-01", target_10355="2027-01-31")
+    context = SubmissionContext(Period(2027, 1), 0)
+    parameters.update(month=1, filled_at="2027-02-01T12:00:00")
+    contract = EmployeeContract(OFFICIAL, BUNDLES[2027])
+    path, = [field.path for field in contract.fields.values() if attribute in field.ids]
+    annual_review, = [field.path for field in contract.fields.values() if "10320" in field.ids]
+    profile["fields"][path] = {"column": "annual_tax", "on": "primary"}
+    profile["fields"][annual_review] = {"column": "annual_review", "on": "primary"}
+    row.update(annual_tax="", annual_review="false")
+    data = numbered, profile, row, context, parameters
+    assert run_case(data).xsd_valid
+    row["annual_tax"] = "0"
+    result = run_case(data)
+    assert result.draft_xml is None
+    assert [(issue.field, issue.code) for issue in result.issues] == [(attribute, "january_2027_attribute_omitted")]
+
+
 @pytest.mark.parametrize("year", [2026, 2027])
 @pytest.mark.parametrize("kind", ["HPP", "DPC", "DPP"])
 def test_regular_employees_generate_real_bez_priznaku_for_both_versions(year, kind):

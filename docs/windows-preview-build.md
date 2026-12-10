@@ -16,7 +16,7 @@ neproběhne přejímka na čistém cíli bez Pythonu.
 | lxml | 5.3.2 | 6.1.3 |
 | openpyxl / et-xmlfile | 3.1.5 / 2.0.0 | 3.1.5 / 2.0.0 |
 | PyInstaller / hooks-contrib | 5.13.2 / 2023.10 | 6.22.3 / 2026.9 |
-| pip / setuptools | 25.0.1 / 69.5.1 | 25.0.1 / 84.2.1 |
+| pip / setuptools | 25.0.1 / 69.5.1 | 26.3.1 / 84.2.1 |
 | pytest | 7.4.4 | 9.2.0 |
 
 Úplné, výhradně přesně připnuté sady včetně všech Windows/test/build závislostí:

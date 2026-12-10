@@ -1,7 +1,7 @@
 {
   "status": "downloaded_and_matched_pypi_metadata_not_windows_runtime_tested",
-  "checked_on": "2026-10-31",
-  "manifest_sha256": "e22c21cd711bfb4f88acd3152cada98de72649fd8eb2f6028dbc7b984b506b5a",
+  "checked_on": "2026-12-10",
+  "manifest_sha256": "b659918dc8851343deef87400f71e401e9a495a2681ef8c0d853a7fc310ed327",
   "origin_review": "independent_review_required",
   "wheels": [
     {
@@ -77,13 +77,13 @@
       "requires_python": ">=3.6.0"
     },
     {
-      "filename": "pip-25.0.1-py3-none-any.whl",
+      "filename": "pip-26.3.1-py3-none-any.whl",
       "name": "pip",
-      "version": "25.0.1",
-      "sha256": "c46efd13b6aa8279f33f2864459c8ce587ea6a1a59ee20de055868d8f7688f7f",
-      "artifact_url": "https://files.pythonhosted.org/packages/c9/bc/b7db44f5f39f9d0494071bddae6880eb645970366d0a200022a1a93d57f5/pip-25.0.1-py3-none-any.whl",
-      "metadata_url": "https://pypi.org/pypi/pip/25.0.1/json",
-      "requires_python": ">=3.8"
+      "version": "26.3.1",
+      "sha256": "5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb",
+      "artifact_url": "https://files.pythonhosted.org/packages/81/58/267b69da183283de67d6f1567dca30b7725f556a5a96451a096e426097e4/pip-26.3.1-py3-none-any.whl",
+      "metadata_url": "https://pypi.org/pypi/pip/26.3.1/json",
+      "requires_python": ">=3.10"
     },
     {
       "filename": "pluggy-1.7.0-py3-none-any.whl",

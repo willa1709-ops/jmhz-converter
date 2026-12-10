@@ -109,6 +109,9 @@ def test_wrong_reference_scope_and_cross_organization_never_link(tmp_path):
     wrong = import_receipt(w, org.id, new.id, new_draft, changed_protocol(reference='x'*32), True)
     assert reply_binding(w, org.id, wrong) is None
     assert state(w, org, imported.period, case) == 'awaiting_reply'
+    with pytest.raises(ReceiptError, match="v rozporu"):
+        link_reply(w, org.id, run, new.id, wrong, NOTE, True)
+    assert reply_binding(w, org.id, wrong) is None
     with pytest.raises(ReceiptError):
         link_reply(w, org.id, run, imported.id, case['source_receipt_id'], NOTE, True)
     with pytest.raises(ValueError):

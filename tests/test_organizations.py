@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from contextlib import closing
 
+from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import shutil
 import sqlite3
@@ -61,6 +63,28 @@ def workspace(tmp_path):
     b = work.register("Synthetic B", "00000002", "0000000002")
     work.set_profile(profile())
     return work, a, b
+
+
+def test_import_hash_matches_bytes_actually_parsed(workspace, tmp_path, monkeypatch):
+    from app.core import input as source_input
+
+    work, org, _ = workspace
+    row = values()
+    content = (";".join(row) + "\n" + ";".join(row.values()) + "\n").encode()
+    path = tmp_path / "synthetic.csv"
+    path.write_bytes(content)
+    original_parser = source_input._parse_csv
+
+    def parse_and_replace(raw, encoding, delimiter):
+        path.write_bytes(b"synthetic replacement")
+        return original_parser(raw, encoding, delimiter)
+
+    monkeypatch.setattr(source_input, "_parse_csv", parse_and_replace)
+    imported = work.import_file(org.id, Period(2026, 9), path, delimiter=";")
+    assert imported.source.rows[0].values == row
+    with work._data(org.id) as db:
+        stored_hash = db.execute("SELECT source_sha256 FROM imports WHERE id=?", (imported.id,)).fetchone()[0]
+    assert stored_hash == sha256(content).hexdigest()
 
 
 def test_foreign_employee_without_rc_uses_real_oic_and_is_retained():
@@ -304,6 +328,9 @@ def test_org_xml_checks_employer_and_keeps_private_artifacts_in_scoped_storage(w
     output = work.write_draft(a.id, imported.id, identity)
     assert a.id in str(output) and b.id not in str(output)
     assert output.read_bytes() == result.draft_xml
+    if os.name != "nt":
+        assert output.stat().st_mode & 0o777 == 0o600
+        assert output.parent.stat().st_mode & 0o777 == 0o700
     with pytest.raises(FileExistsError):
         work.write_draft(a.id, imported.id, identity)
     assert not list(work.organization_directory(b.id).glob("drafts/*"))

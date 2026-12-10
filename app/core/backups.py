@@ -18,6 +18,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from app.core.organizations import database, dumps, now
 from app.core.packages import load_package, safe_relative
 from app.core.payroll import strict_json
+from app.core.private_files import open_private
 from app.core.submission_plans import ensure_ledger
 
 MAX_BYTES = 512 * 1024 * 1024
@@ -83,11 +84,8 @@ def create_backup(workspace, organization_id, destination):
         manifest = {"format_version": 1, "encryption": "none", "files": {n: digest(p) for n, p in files.items()}}
         created = False
         try:
-            with destination.open("xb") as stream:
+            with open_private(destination) as stream:
                 created = True
-                import os
-                if os.name != "nt":
-                    destination.chmod(0o600)
                 with ZipFile(stream, "w", compression=ZIP_DEFLATED) as archive:
                     archive.writestr("manifest.json", dumps(manifest).encode("utf-8"))
                     for name, path in files.items():
@@ -144,7 +142,7 @@ def _restore_backup(workspace, archive_path, approved_sha256, created_packages):
                     raise ValueError("Neplatný hash souboru.")
                 target = root / name
                 target.parent.mkdir(parents=True, exist_ok=True)
-                with archive.open(name) as source, target.open("xb") as output:
+                with archive.open(name) as source, open_private(target) as output:
                     shutil.copyfileobj(source, output, 1024 * 1024)
                 if digest(target) != expected:
                     raise ValueError("Poškozený obsah zálohy.")

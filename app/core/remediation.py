@@ -308,6 +308,7 @@ def register_dispatch(workspace, organization_id, run_id, kind, reference, confi
         raise ReceiptError("Potvrďte skutečné externí odeslání a uveďte přesné ID správného typu odpovědi.")
     note = _note(note) if note else ""
     with workspace._data(organization_id) as db:
+        db.execute("BEGIN IMMEDIATE")
         run = db.execute("SELECT * FROM remediation_runs WHERE id=?", (run_id,)).fetchone()
         if run is None:
             raise ReceiptError("Oprava v této organizaci neexistuje.")
@@ -330,12 +331,23 @@ def link_reply(workspace, organization_id, run_id, import_id, receipt_id, note, 
         raise ReceiptError("Potvrďte ručně ověřenou návaznost odpovědi na konkrétní opravu.")
     note = _note(note)
     data = receipt_detail(workspace, organization_id, import_id, receipt_id)
+    report = data["report"]
+    kind = report["kind"]
+    if kind not in {"dis_processing_result", "cjmhz_completeness"}:
+        raise ReceiptError("K opravě lze navázat pouze rozpoznaný protokol DIS nebo cJMHZ.")
+    reference = report.get("submission_reference" if kind == "dis_processing_result" else "concrete_submission_id")
     with workspace._data(organization_id) as db:
+        db.execute("BEGIN IMMEDIATE")
         run = db.execute("SELECT * FROM remediation_runs WHERE id=?", (run_id,)).fetchone()
-        row = db.execute("SELECT * FROM processing_receipts WHERE id=? AND import_id=?", (receipt_id, import_id)).fetchone()
+        row = db.execute("SELECT draft_id FROM processing_receipts WHERE id=? AND import_id=?", (receipt_id, import_id)).fetchone()
         if run is None or row is None or run["import_id"] != import_id or run["draft_id"] != row["draft_id"]:
             raise ReceiptError("Odpověď nemá stejný import a pracovní XML jako zvolená oprava.")
-        _associate(db, run, receipt_id, data["report"], "manual_review", note)
+        if reference:
+            recorded = db.execute("SELECT run_id,reference FROM remediation_dispatches WHERE period=? AND kind=? AND (run_id=? OR reference=?)",
+                                  (run["period"], kind, run_id, reference))
+            if any(row["run_id"] != run_id or row["reference"] != reference for row in recorded):
+                raise ReceiptError("Identifikátor odpovědi je v rozporu s evidovaným odesláním.")
+        _associate(db, run, receipt_id, report, "manual_review", note)
 
 
 def close_after_review(workspace, organization_id, case_id, run_id, import_id, receipt_id, note, confirmed=False):
@@ -346,6 +358,7 @@ def close_after_review(workspace, organization_id, case_id, run_id, import_id, r
     if data["report"]["kind"] != "cjmhz_completeness":
         raise ReceiptError("DIS ani nevyhodnocená příloha nenahrazují přezkum navazujícího protokolu o kompletnosti.")
     with workspace._data(organization_id) as db:
+        db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT r.*,m.binding,c.snapshot FROM remediation_runs r JOIN remediation_run_cases m ON m.run_id=r.id JOIN remediation_cases c ON c.id=m.case_id WHERE r.id=? AND c.id=?", (run_id, case_id)).fetchone()
         linked = db.execute("SELECT 1 FROM remediation_replies WHERE run_id=? AND receipt_id=?", (run_id, receipt_id)).fetchone()
         newest = db.execute("SELECT MAX(r.run_index) FROM remediation_run_cases m JOIN remediation_runs r ON r.id=m.run_id WHERE m.case_id=?", (case_id,)).fetchone()[0]

@@ -33,6 +33,7 @@ vyžadují doložený přezkum. Žádné smyšlené elementy JMHZ nejsou impleme
 - [Český návod k prvnímu spuštění a syntetické ukázce](docs/first-run-windows.md)
 - [Krátká ruční přejímka Win7 x86 / Win11 x64](docs/windows-acceptance.md)
 - [Načítání odpovědí ČSSZ: protokoly DIS a přílohy](docs/cssz-receipts.md)
+- [Pracovní integrace odesílání JMHZ přes ISDS](docs/isds-sending.md)
 - [Sledování nálezů, oprav a navazujících odpovědí](docs/correction-tracking.md)
 - [Opravy prvního testu Windows 11, výsledky a opakování sestavení](docs/windows11-test-fixes.md)
 
@@ -141,7 +142,7 @@ P1 a P2 nejsou implementovány. Podrobný postup a otevřené otázky jsou v ana
 
 ## Soukromí
 
-Aplikace neprovádí síťové požadavky, neodesílá data a neobsahuje telemetrii.
+Výchozí pracovní XML se neodesílá; odesílací modul ISDS je blokován kontrolou `submission_ready` a vyžaduje výslovné potvrzení uživatelem. Aplikace neobsahuje telemetrii.
 Nový organizační workflow po explicitním importu ukládá mzdové řádky, kontroly
 a pracovní XML do samostatných lokálních databází organizací. Nejsou šifrované.
 Starý samostatný analyzátor zůstává v paměti; jeho volitelná evidence revizí

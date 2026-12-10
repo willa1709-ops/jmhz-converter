@@ -88,6 +88,7 @@ class OrganizationsWindow(QMainWindow):
         self.button(actions, "Historie kontrol / XML…", self.open_audit_history)
         self.button(actions, "Plán podání / opravy…", self.choose_plan)
         self.button(actions, "Protokoly ČSSZ…", self.open_receipts)
+        self.button(actions, "Datová schránka – odeslání…", self.open_isds)
         self.button(actions, "Chyby a opravy…", self.open_remediation)
         tools_button = self.button(actions, "Původní nástroje…", self.open_tools)
         tools_button.setEnabled(QT_API == "PySide6")
@@ -525,6 +526,18 @@ class OrganizationsWindow(QMainWindow):
             run(dialog)
         except Exception:
             self.status.setText("Evidenci oprav nelze otevřít. Ověřte zvolené období a integritu dat organizace.")
+
+    def open_isds(self):
+        if not self.organization_id or not self.imported or not self.draft_id:
+            self.status.setText("Nejprve vyberte organizaci, období, import a konkrétní XML.")
+            return
+        try:
+            from app.ui.isds_dialog import ISDSDialog
+            dialog = ISDSDialog(self.workspace, self.organization_id, self.imported.id,
+                                self.draft_id, self)
+            run(dialog)
+        except Exception:
+            self.status.setText("Odeslání nelze otevřít. Zkontrolujte kontext a integritu XML.")
 
     def open_receipts(self):
         if not self.imported or self.imported.period != self.selected_period():

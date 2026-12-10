@@ -528,7 +528,8 @@ class OrganizationsWindow(QMainWindow):
             self.status.setText("Evidenci oprav nelze otevřít. Ověřte zvolené období a integritu dat organizace.")
 
     def open_isds(self):
-        if not self.organization_id or not self.imported or not self.draft_id:
+        if (not self.organization_id or not self.imported or not self.draft_id
+                or self.imported.period != self.selected_period()):
             self.status.setText("Nejprve vyberte organizaci, období, import a konkrétní XML.")
             return
         try:

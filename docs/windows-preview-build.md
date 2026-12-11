@@ -1,8 +1,6 @@
 # Testovací Windows distribuce – sestavení a ověření
 
-**Windows EXE v Codexu nevznikly a nebyly na Windows spuštěny.** K dispozici je
-Linux x64, Python 3.12.14/Qt6 a Python 3.8.20/Qt5. Není dostupný Windows host,
-Wine ani PowerShell. Připravený builder běh mimo odpovídající Windows odmítne.
+Moderní testovací EXE sestavuje GitHub Actions na Windows Server 2025 x64 a ověřuje je z kopie mimo checkout. Builder běh mimo odpovídající Windows odmítne.
 Sestava je i po úspěšném autotestu označená `test_build_not_accepted`, dokud
 neproběhne přejímka na čistém cíli bez Pythonu.
 
@@ -10,10 +8,10 @@ neproběhne přejímka na čistém cíli bez Pythonu.
 
 | Součást | Win7 SP1 x86 | Win11 x64 |
 | --- | --- | --- |
-| Python pro build | 3.8.10 32-bit | 3.12.10 64-bit |
-| Qt vazba | PySide2/shiboken2 5.15.2.1 | PySide6-Essentials/shiboken6 6.12.0 |
-| Qt | 5.15.2 | 6.12.0 |
-| lxml | 5.3.2 | 6.1.3 |
+| Python pro build | 3.8.10 32-bit | 3.14.11 64-bit |
+| Qt vazba | PySide2/shiboken2 5.15.2.1 | PySide6-Essentials/shiboken6 6.12.1 |
+| Qt | 5.15.2 | 6.12.1 |
+| lxml | 5.3.2 | 6.2.1 |
 | openpyxl / et-xmlfile | 3.1.5 / 2.0.0 | 3.1.5 / 2.0.0 |
 | PyInstaller / hooks-contrib | 5.13.2 / 2023.10 | 6.22.3 / 2026.9 |
 | pip / setuptools | 25.0.1 / 69.5.1 | 26.3.1 / 84.2.1 |
@@ -58,7 +56,7 @@ statická kontrola nenahrazuje ověření systémových grafických knihoven/ovl
 
 Na kontrolovaném podporovaném Windows připravit každou sadu zvlášť. Python
 instalátory dodavatele: [3.8.10 x86](https://www.python.org/ftp/python/3.8.10/python-3.8.10.exe),
-[3.12.10 x64](https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe).
+[3.14.11 x64](https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe).
 Ověřit jejich původ/podpis/hash, nic nestahovat z neznámých DLL webů.
 
 ```powershell
@@ -67,7 +65,21 @@ C:\JMHZBuild\venv7\Scripts\python -m pip download --only-binary=:all: --no-deps 
 C:\JMHZBuild\venv7\Scripts\python packaging\wheel_inventory.py verify C:\JMHZBuild\wheels7 packaging\windows7\wheels-candidate.json --approved-sha256 SCHVALENY_HASH
 ```
 
-Pro W11 použít `py -3.12-64`, `venv11`, `wheels11` a soubory `windows11`.
+Pro W11 použijte `py -3.14-64`, `venv11` a `wheels11`. Windows manifest v repozitáři pokrývá publikované wheels a slouží k vytvoření hashovaného seznamu pro `pip download`. Přípravu SQLCipher spusťte na Linuxu, kde funguje generátor amalgamace s Tcl. Na Windows použijte x64 MSVC Developer Command Prompt a Perl. V odděleném sestavovacím venv instalujte Setuptools 84.2.1 z ověřeného wheelhouse.
+
+```bash
+python packaging/build_sqlcipher.py /tmp/jmhz-amalgamation
+```
+
+```powershell
+py -3.14 -c "import json,sys; from pathlib import Path; sys.path.insert(0,'packaging'); from wheel_inventory import lock_text; Path(r'C:\JMHZBuild\public.lock').write_text(lock_text(json.loads(Path('packaging/windows11/wheels-candidate.json').read_text(encoding='utf-8'))),encoding='utf-8')"
+py -3.14 -m pip download --only-binary=:all: --no-deps --require-hashes --dest C:\JMHZBuild\wheels11 -r C:\JMHZBuild\public.lock
+C:\JMHZBuild\native-venv\Scripts\python.exe packaging\build_sqlcipher.py C:\JMHZBuild\wheels11 --amalgamation C:\JMHZBuild\jmhz-amalgamation
+py -3.14 packaging\wheel_inventory.py capture C:\JMHZBuild\wheels11 C:\JMHZBuild\wheels11.json
+```
+
+Amalgamaci zkopírujte do `C:\JMHZBuild\jmhz-amalgamation`. Skript ověří každý převzatý zdroj. Pro oddělené offline sestavení přijímá `--source-cache` s archivy `sqlcipher.tar.gz`, `sqlcipher3.tar.gz` a `openssl.tar.gz` podle manifestu. Úplný vytvořený manifest a SHA-256 použijte po přezkumu jako vstupy offline builderu. [Piny nativních zdrojů](../packaging/native-sources.json)
+
 Sady obsahují všechny tranzitivní závislosti, proto `--no-deps`; žádný volně
 plovoucí balíček se nepřidává. Manifest leží **mimo** wheelhouse. Přezkoumat
 záznamy URL/hashe a schválit pin manifestu nezávisle; nenahrazovat pin náhodným
@@ -77,7 +89,7 @@ celé přesné platformní sady, ne tichou změnu jednoho souboru.
 i připnutých wheel manifestů před Windows `core.autocrlf` konverzí.
 
 Na sestavovacím Win7 SP1 x86 vytvořit čistý build venv Pythonu 3.8.10; na W11
-venv Pythonu 3.12.10 x64. Přenést ověřený instalátor, sadu wheels/manifest a čistý
+venv Pythonu 3.14.11 x64. Přenést ověřený instalátor, sadu wheels/manifest a čistý
 zdrojový Git commit. Build potřebuje také Git kompatibilní s hostitelským OS.
 Výstup musí být **mimo checkout**. Pro samotný cílový počítač nejsou Python ani Git potřeba.
 Win7 potřebuje SP1, KB2533623 a příslušné CRT/UCRT x86; jejich skutečný stav je
@@ -89,7 +101,7 @@ Z kořene zdrojů (cesty upravit, nikoliv čísla verzí):
 
 ```powershell
 & .\packaging\windows7\build.ps1 -Python C:\JMHZBuild\venv7\Scripts\python.exe -Wheelhouse C:\JMHZBuild\wheels7 -WheelManifest C:\zdroje\jmhz-converter\packaging\windows7\wheels-candidate.json -ApprovedSha256 SCHVALENY_HASH -Output C:\JMHZBuild\output7
-& .\packaging\windows11\build.ps1 -Python C:\JMHZBuild\venv11\Scripts\python.exe -Wheelhouse C:\JMHZBuild\wheels11 -WheelManifest C:\zdroje\jmhz-converter\packaging\windows11\wheels-candidate.json -ApprovedSha256 SCHVALENY_HASH -Output C:\JMHZBuild\output11
+& .\packaging\windows11\build.ps1 -Python C:\JMHZBuild\venv11\Scripts\python.exe -Wheelhouse C:\JMHZBuild\wheels11 -WheelManifest C:\JMHZBuild\wheels11.json -ApprovedSha256 SCHVALENY_HASH -Output C:\JMHZBuild\output11
 ```
 
 Win7 wrapper je napsaný pro PowerShell 2; oba lze spustit z libovolné pracovní

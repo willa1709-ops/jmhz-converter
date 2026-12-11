@@ -41,23 +41,27 @@ vyžadují doložený přezkum. Žádné smyšlené elementy JMHZ nejsou impleme
 - [Předprodukční audit PR #14 a podmínky vydání](docs/preproduction-pr14.md)
 - [Přejímka testovacího balíčku na čisté stanici Windows 11](docs/windows11-preproduction-acceptance.md)
 - [Šifrované úložiště Windows 11, migrace a obnova](docs/encrypted-storage.md)
+- [Závěrečný audit PR #15, nativní verze a retence](docs/security-audit-pr15.md)
 
 ## Spuštění
 
-Windows 10/11 x64 PowerShell (z kořene repozitáře; ne pro Windows 7):
+Pro Windows 11 x64 použijte ověřený distribuční ZIP nebo postup pro vytvoření a instalaci vlastního wheelhouse. Chráněná zdrojová instalace vyžaduje wheel SQLCipher sestavený z připnutých zdrojů. [Postup sestavení](docs/windows-preview-build.md)
 
 ```powershell
-py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
+py -3.14 -m venv .venv
+.venv\Scripts\python -m pip install --no-deps --no-index --find-links C:\JMHZBuild\wheels11 --require-hashes -r C:\JMHZBuild\requirements-hashed.lock
 .venv\Scripts\python -m app
 .venv\Scripts\python -m pytest -q
 ```
 
-Linux / cloud:
+Linux / cloud se sestavením všech testů. Kompilace vyžaduje C toolchain, `make`, Tcl a Perl.
 
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install --only-binary=:all: --require-hashes -r requirements-cloud.lock
+.venv/bin/python packaging/build_sqlcipher.py /tmp/jmhz-amalgamation
+.venv/bin/python packaging/build_sqlcipher.py /tmp/jmhz-wheels --amalgamation /tmp/jmhz-amalgamation
+.venv/bin/python -m pip install --no-index --no-deps /tmp/jmhz-wheels/sqlcipher3-*.whl
 .venv/bin/python -m pip install --no-deps --no-build-isolation -e .
 .venv/bin/python -m pytest -q
 .venv/bin/python -m app

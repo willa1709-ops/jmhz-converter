@@ -108,6 +108,9 @@ def test_platform_sets_reject_extra_qt_and_wrong_architecture():
     for folder, legacy in (("windows7", True), ("windows11", False)):
         required = policy.requirements(ROOT / "packaging" / folder / "requirements-candidate.txt")
         manifest = json.loads((ROOT / "packaging" / folder / "wheels-candidate.json").read_text(encoding="utf-8"))
+        if not legacy:
+            manifest["wheels"].append({"name": "sqlcipher3", "version": required["sqlcipher3"],
+                                       "filename": "sqlcipher3-0.6.5+jmhz1-cp314-cp314-win_amd64.whl"})
         policy.check_wheels(manifest, required, legacy)
         changed = json.loads(json.dumps(manifest))
         changed["wheels"].append({"name": "PySide6" if legacy else "PySide2", "version": "0", "filename": "unapproved-any.whl"})
@@ -158,7 +161,11 @@ def test_tracked_specs_collect_only_explicit_data_and_exclude_other_qt(tmp_path,
     spec = next((ROOT / "packaging" / folder).glob("*.spec"))
     exec(compile(spec.read_text(encoding="utf-8"), str(spec), "exec"), namespace)
     assert ("PySide6" if legacy else "PySide2") in captured["excludes"]
-    assert {target for source, target in captured["datas"]} == {"schemas/official", "config/preview"}
-    assert all(str(staged) in source for source, target in captured["datas"])
+    targets = {target for source, target in captured["datas"]}
+    if not legacy:
+        metadata, = [name for name in targets if name.startswith("sqlcipher3-") and name.endswith(".dist-info")]
+        targets.remove(metadata)
+    assert targets == {"schemas/official", "config/preview"}
+    assert all(str(staged) in source for source, target in captured["datas"] if target in targets)
     if legacy:
         assert {entry[0] for entry in captured["collected"]} == {"PySide2/Qt5Core.dll", "PySide2/plugins/platforms/qwindows.dll"}

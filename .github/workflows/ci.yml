@@ -65,9 +65,17 @@ jobs:
         run: python -m pytest -q
       - name: Synthetic application self-test
         run: python -m app --self-test --report "$RUNNER_TEMP/jmhz-self-test.json"
+      - name: Create a synthetic backup for a separate runner
+        run: python packaging/verify_portable_transfer.py create "$RUNNER_TEMP/portable-transfer"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: synthetic-portable-transfer
+          path: ${{ runner.temp }}/portable-transfer/
+          if-no-files-found: error
+          retention-days: 7
 
   windows-package:
-    needs: sqlcipher-sources
+    needs: linux
     runs-on: windows-2025
     timeout-minutes: 45
     env:
@@ -126,6 +134,15 @@ jobs:
         shell: pwsh
         run: |
           & ./packaging/windows11/verify-storage-accounts.ps1 -Python "$env:RUNNER_TEMP/jmhz-venv/Scripts/python.exe"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: synthetic-portable-transfer
+          path: ${{ runner.temp }}/portable-transfer
+      - name: Restore the backup from a different host using local Windows DPAPI
+        shell: pwsh
+        run: |
+          & "$env:RUNNER_TEMP/jmhz-venv/Scripts/python.exe" packaging/verify_portable_transfer.py restore "$env:RUNNER_TEMP/portable-transfer"
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jmhz-windows-x64-ci

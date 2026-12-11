@@ -298,6 +298,36 @@ def test_disk_full_does_not_publish_or_change_originals(tmp_path, protection, mo
     assert vault.draft_bytes(org.id, imported.id, draft) == expected
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux kernel file-size limit")
+def test_kernel_refuses_database_writes_without_activating_migration(tmp_path, protection):
+    legacy, org, _, _, imported, draft = workspace_case(tmp_path / "source")
+    expected = legacy.draft_bytes(org.id, imported.id, draft)
+    old_db = legacy.organization_directory(org.id) / "workspace.sqlite3"
+    originals = digest(legacy.registry), digest(old_db)
+    script = """
+import resource, signal, sqlite3, sys
+from pathlib import Path
+from secrets import token_urlsafe
+from app.core.encrypted_workspace import initialize_workspace
+
+resource.setrlimit(resource.RLIMIT_FSIZE, (4096, 4096))
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+try:
+    initialize_workspace(Path(sys.argv[1]), None, Path(sys.argv[2]), token_urlsafe(24))
+except sqlite3.DatabaseError:
+    sys.exit(71)
+"""
+    result = subprocess.run([sys.executable, "-c", script, str(legacy.root), str(tmp_path / "failed.jmhzkey")],
+                            cwd=Path(__file__).resolve().parents[1], capture_output=True, timeout=30)
+    assert result.returncode == 71
+    assert (result.stdout, result.stderr) == (b"", b"")
+    assert (digest(legacy.registry), digest(old_db)) == originals
+    assert not (legacy.root / secure.GENERATION).exists()
+    assert not list(legacy.root.glob(".encrypted-*"))
+    vault, _ = activate(legacy.root, tmp_path / "retry", protection)
+    assert vault.draft_bytes(org.id, imported.id, draft) == expected
+
+
 @pytest.mark.parametrize("damage", ["sqlite", "xml_hash"])
 def test_corrupt_migration_input_preserves_original_with_safe_diagnostics(tmp_path, protection, capfd, damage):
     legacy, org, _, _, _, draft = workspace_case(tmp_path / "source")

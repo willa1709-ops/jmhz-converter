@@ -50,7 +50,7 @@ def audit_binaries(directory, legacy):
             continue
         relative = path.relative_to(directory).as_posix()
         if path.suffix.lower() in {".sqlite", ".sqlite3", ".db", ".pdf", ".xlsx"}:
-            raise ValueError("A user database/document was collected into the distribution.")
+            raise ValueError("A user database/document was collected into the distribution: " + relative)
         if legacy and any(token in relative.casefold() for token in ("pyside6", "shiboken6", "qt6")):
             raise ValueError("A modern Qt library was collected into the legacy distribution.")
         if legacy and path.name.lower() in {"qt5bluetooth.dll", "vccorlib140.dll", "qtaudio_wasapi.dll", "qtposition_winrt.dll"}:

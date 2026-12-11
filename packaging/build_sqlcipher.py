@@ -71,9 +71,9 @@ def build(amalgamation, output, cache):
         for name in ("pyproject.toml", "setup.cfg"):
             (binding / name).unlink()
         (binding / "pyproject.toml").write_text('[build-system]\nrequires = ["setuptools==84.2.1"]\nbuild-backend = "setuptools.build_meta"\n', encoding="utf-8")
-        shutil.copyfile(ssl / "LICENSE.txt", binding / "LICENSE.OpenSSL")
-        shutil.copyfile(amalgamation / "LICENSE.md", binding / "LICENSE.SQLCipher")
-        shutil.copyfile(amalgamation / "SQLITE_LICENSE.md", binding / "LICENSE.SQLite")
+        shutil.copyfile(ssl / "LICENSE.txt", binding / "LICENSE.OpenSSL.txt")
+        shutil.copyfile(amalgamation / "LICENSE.md", binding / "LICENSE.SQLCipher.txt")
+        shutil.copyfile(amalgamation / "SQLITE_LICENSE.md", binding / "LICENSE.SQLite.txt")
         env = dict(os.environ, JMHZ_OPENSSL_SOURCE=str(ssl), JMHZ_BINDING_VERSION=SOURCES["sqlcipher3"]["version"])
         command([sys.executable, "-m", "pip", "wheel", "--no-index", "--no-build-isolation", "--no-deps",
                  "--wheel-dir", output, "."], binding, env)

@@ -227,6 +227,7 @@ def self_test():
         if os.name == "nt" and QT_API == "PySide6":
             import cryptography
             from app.core.encrypted_workspace import initialize_workspace, open_workspace
+            from app.platforms.native_versions import native_versions
             from secrets import token_urlsafe
 
             secret = token_urlsafe(24)
@@ -235,13 +236,20 @@ def self_test():
             protected = initialize_workspace(workspace.root, temporary / "exports", temporary / "source.jmhzkey", secret)
             reopened = open_workspace(workspace.root)
             with reopened.connect_registry() as db:
-                report["versions"]["sqlcipher"] = db.execute("PRAGMA cipher_version").fetchone()[0]
-                report["versions"]["sqlcipher_crypto"] = db.execute("PRAGMA cipher_provider_version").fetchone()[0]
+                report["versions"].update(native_versions(db))
             report["versions"]["cryptography"] = cryptography.__version__
             require(reopened.get_import(org.id, repeated.id).source == repeated.source)
             require(reopened.draft_bytes(org.id, repeated.id, repeated_draft) == expected_xml)
             secured_archive = temporary / "source.jmhzbak"
             encrypted = create_backup(protected, org.id, secured_archive, passphrase=secret)
+            (protected.root / "local-key.dpapi").unlink()
+            from app.core.storage_crypto import StorageError
+            try:
+                open_workspace(workspace.root)
+            except StorageError:
+                passed("original_dpapi_binding_unavailable")
+            else:
+                require(False)
             recipient = initialize_workspace(temporary / "new-station", None, temporary / "target.jmhzkey", token_urlsafe(24))
             restore_backup(recipient, secured_archive, encrypted["sha256"], passphrase=secret)
             require(receipt_detail(recipient, org.id, repeated.id, completeness_id) == expected_receipt)

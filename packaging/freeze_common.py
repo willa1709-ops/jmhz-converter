@@ -1,6 +1,7 @@
 """Executed by each checked-in platform .spec; never collects the whole repo."""
 import os
 from pathlib import Path
+from PyInstaller.utils.hooks import copy_metadata
 
 repo = Path(SPECPATH).resolve().parents[1]
 legacy = JMHZ_VARIANT == "win7-x86"
@@ -17,7 +18,7 @@ if legacy:
                  "QtMultimediaWidgets", "QtWebEngine", "QtWebEngineCore", "QtWebEngineWidgets", "QtQuick", "QtQml")]
 a = Analysis([str(repo / "app/__main__.py")], pathex=[str(repo)], binaries=[],
              datas=[(str(staged / "schemas/official"), "schemas/official"),
-                    (str(staged / "config/preview"), "config/preview")],
+                    (str(staged / "config/preview"), "config/preview")] + ([] if legacy else copy_metadata("sqlcipher3")),
              # Upstream hook gates this support module on the PySide6 meta
              # distribution; Essentials-only installs still need enum operators.
              hiddenimports=["app.platforms.preview"] + ([] if legacy else ["PySide6.support.deprecated"]), hookspath=[], runtime_hooks=[],

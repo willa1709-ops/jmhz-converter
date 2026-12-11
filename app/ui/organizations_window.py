@@ -486,7 +486,11 @@ class OrganizationsWindow(QMainWindow):
                 storage = "Organizace je v šifrovaném úložišti." if self.workspace.encrypted else "Úložiště ani archiv nejsou šifrované."
                 self.workflow_message("Obnova dokončena", "Organizace obnovena bez přepsání ostatních. " + storage)
             except Exception as error:
-                detail = str(error) if isinstance(error, ValueError) else "Archiv nelze přečíst nebo zapsat, má neplatnou strukturu, případně selhal zápis registru."
+                detail = "Archiv nelze přečíst nebo zapsat, má neplatnou strukturu, případně selhal zápis registru."
+                if self.workspace.encrypted:
+                    from app.core.storage_crypto import StorageError
+                    if isinstance(error, StorageError):
+                        detail = str(error)
                 self.workflow_message("Obnova selhala", "Obnova nebyla dokončena. " + detail, True)
 
     def choose_plan(self):

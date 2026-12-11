@@ -27,7 +27,7 @@ def build(args):
     if os.name != "nt":
         raise ValueError("This tool builds Windows EXE only on Windows. No cross-build is claimed.")
     legacy = args.variant == "win7-x86"
-    expected_python = (3, 8, 10) if legacy else (3, 12, 10)
+    expected_python = (3, 8, 10) if legacy else (3, 14, 11)
     if sys.version_info[:3] != expected_python or struct.calcsize("P") * 8 != (32 if legacy else 64):
         raise ValueError("Use the exact isolated Python and architecture from the acceptance guide.")
     if sys.prefix == sys.base_prefix:
@@ -56,6 +56,10 @@ def build(args):
     required = requirements(REPO / "packaging" / folder / "requirements-candidate.txt")
     manifest = verify(args.wheelhouse, args.wheel_manifest, args.approved_sha256)
     check_wheels(manifest, required, legacy)
+    if not legacy:
+        published = json.loads((REPO / "packaging/windows11/wheels-candidate.json").read_text(encoding="utf-8"))["wheels"]
+        if sorted((item for item in manifest["wheels"] if item["name"] != "sqlcipher3"), key=lambda item: item["filename"]) != sorted(published, key=lambda item: item["filename"]):
+            raise ValueError("Published wheel bytes differ from the version-controlled candidate pins.")
     check_installed(required, before=True)
     args.output.mkdir(parents=True)
     lock = args.output / "requirements-hashed.lock"
@@ -75,6 +79,8 @@ def build(args):
                  "--require-hashes", "-r", dependencies], env)
     check_installed(required)
     command([sys.executable, "-m", "pip", "check"], env)
+    if not legacy:
+        command([sys.executable, "packaging/verify_native_runtime.py", "--platform", "windows"], env)
     command([sys.executable, "-m", "pytest", "-q"] + (["tests/" + name for name in CORE_TESTS] if legacy else []), env)
     resources = args.output / "resources"
     command([sys.executable, "-m", "app.core.stage_resources", resources], env)
@@ -91,6 +97,9 @@ def build(args):
     if not executable.is_file():
         raise ValueError("The target-named EXE was not produced.")
     binary_audit = audit_binaries(artifact, legacy)
+    if not legacy:
+        from windows_policy import audit_sqlcipher_linkage
+        audit_sqlcipher_linkage(binary_audit)
     if not any(p.name.lower() == "qwindows.dll" for p in artifact.rglob("*.dll")):
         raise ValueError("The real Windows platform plugin is missing.")
     # Test the copied EXE away from source, from an unrelated cwd. No source PYTHONPATH.
@@ -108,6 +117,12 @@ def build(args):
             raise ValueError("Copied EXE synthetic acceptance failed.")
         if not legacy and "sqlcipher_dpapi_migration_and_portable_encrypted_backup" not in smoke.get("checks", []):
             raise ValueError("The copied Windows 11 EXE did not exercise encrypted storage.")
+        if not legacy:
+            from verify_native_runtime import verify as verify_native
+            print("Copied EXE native libraries:", json.dumps(smoke["versions"], sort_keys=True), flush=True)
+            verify_native(smoke["versions"], "windows", frozen=True)
+            if "original_dpapi_binding_unavailable" not in smoke.get("checks", []):
+                raise ValueError("The copied EXE did not restore after loss of the original DPAPI binding.")
     # Only these explicit non-runtime files go next to EXE. No source DB or docs archive.
     shutil.copytree(resources / "config/preview", artifact / "synthetic-data")
     shutil.copyfile(REPO / "docs/first-run-windows.md", artifact / "CTETE-NEJDRIVE.md")
@@ -117,6 +132,16 @@ def build(args):
     if not legacy:
         shutil.copyfile(REPO / "docs/windows11-preproduction-acceptance.md", artifact / "windows11-preproduction-acceptance.md")
         shutil.copyfile(REPO / "docs/encrypted-storage.md", artifact / "encrypted-storage.md")
+        shutil.copyfile(REPO / "docs/security-audit-pr15.md", artifact / "security-audit-pr15.md")
+        shutil.copyfile(REPO / "packaging/native-sources.json", artifact / "native-sources.json")
+        from zipfile import ZipFile
+        wheel = next(item["filename"] for item in manifest["wheels"] if item["name"] == "sqlcipher3")
+        licenses = artifact / "native-licenses"
+        licenses.mkdir()
+        with ZipFile(args.wheelhouse / wheel) as archive:
+            for name in ("LICENSE", "LICENSE.OpenSSL", "LICENSE.SQLCipher", "LICENSE.SQLite"):
+                entry, = [item for item in archive.namelist() if item.endswith("/licenses/" + name)]
+                (licenses / name).write_bytes(archive.read(entry))
         shutil.copyfile(REPO / "packaging/configure-data-acl.ps1", artifact / "configure-data-acl.ps1")
         shutil.copytree(REPO / "packaging/windows11/acceptance-data", artifact / "synthetic-data" / "protocols")
     (artifact / "Spustit-ukazku.cmd").write_bytes((

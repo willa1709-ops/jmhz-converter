@@ -9,10 +9,10 @@
       "sha256": "f3a22400bce1b0c701683820ac4f3b159cd301acab067c51c653e06961600597"
     },
     {
-      "filename": "cffi-2.1.1-cp312-cp312-win_amd64.whl",
+      "filename": "cffi-2.1.1-cp314-cp314-win_amd64.whl",
       "name": "cffi",
       "version": "2.1.1",
-      "sha256": "f53e442b08449d42821fa4a4fba000095af9f62742a500f978a9f557ec44339a"
+      "sha256": "3222ba5d678f80a030e6afbcc33dc1ae5cb45facabb61cee2c7016b8432fde48"
     },
     {
       "filename": "colorama-0.4.6-py2.py3-none-any.whl",
@@ -39,10 +39,10 @@
       "sha256": "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7"
     },
     {
-      "filename": "lxml-6.1.3-cp312-cp312-win_amd64.whl",
+      "filename": "lxml-6.2.1-cp314-cp314-win_amd64.whl",
       "name": "lxml",
-      "version": "6.1.3",
-      "sha256": "3e9a00d1c2c30936f7add097c41afc5da6556c580909104aafd382cac92a855c"
+      "version": "6.2.1",
+      "sha256": "4507e3c6e0586c7d26aae76afe0c397a438f428ec8b9924ed60b2a482b6c24c7"
     },
     {
       "filename": "openpyxl-3.1.5-py2.py3-none-any.whl",
@@ -99,10 +99,10 @@
       "sha256": "fb3e67dd64122561724c48ad0366ac9e8c16e638b63bf7d85de03bf3fdbf06c3"
     },
     {
-      "filename": "pyside6_essentials-6.12.0-cp310-abi3-win_amd64.whl",
+      "filename": "pyside6_essentials-6.12.1-cp310-abi3-win_amd64.whl",
       "name": "PySide6_Essentials",
-      "version": "6.12.0",
-      "sha256": "c9a95102aa23c1f86516a30d5a9be37552d324eee7e567eb7508973f1218cb42"
+      "version": "6.12.1",
+      "sha256": "b5b31abbf2d5c64e8b756d81b198744ef62b0a3c47f0e33ca87523fdd369a9ea"
     },
     {
       "filename": "pytest-9.2.0-py3-none-any.whl",
@@ -123,16 +123,10 @@
       "sha256": "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2"
     },
     {
-      "filename": "shiboken6-6.12.0-cp310-abi3-win_amd64.whl",
+      "filename": "shiboken6-6.12.1-cp310-abi3-win_amd64.whl",
       "name": "shiboken6",
-      "version": "6.12.0",
-      "sha256": "a1906cb8116869178c64b6bab52623bbc8b4ceed7b30bfc3c9aa0f6e67f6438e"
-    },
-    {
-      "filename": "sqlcipher3-0.6.5-cp312-cp312-win_amd64.whl",
-      "name": "sqlcipher3",
-      "version": "0.6.5",
-      "sha256": "51a0aa43147bdc8b7d429564bfdf8efaebc3a616b221f704dfd507645767490d"
+      "version": "6.12.1",
+      "sha256": "2f1946526681a6b18c5cb9bc3dd40c30d1eb1e074d5ae092ab05ecdd9b50b8ff"
     }
   ]
 }

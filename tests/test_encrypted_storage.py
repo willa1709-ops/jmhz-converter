@@ -1,5 +1,6 @@
 """Exercise the protected data path with generated records and ephemeral keys."""
 import hashlib
+import errno
 import os
 from pathlib import Path
 import sqlite3
@@ -257,3 +258,92 @@ def test_window_exports_xml_only_after_confirmation(tmp_path, protection, monkey
         assert copy.read_bytes() == vault.draft_bytes(org.id, imported.id, draft)
     finally:
         dispose_window(window)
+
+
+@pytest.mark.parametrize("phase", ["database", "recovery"])
+def test_disk_full_does_not_publish_or_change_originals(tmp_path, protection, monkeypatch, capfd, phase):
+    legacy, org, _, _, imported, draft = workspace_case(tmp_path / "source")
+    expected = legacy.draft_bytes(org.id, imported.id, draft)
+    files = (legacy.registry, legacy.organization_directory(org.id) / "workspace.sqlite3")
+    originals = [digest(path) for path in files]
+    recovery = tmp_path / "blocked.jmhzkey"
+    export, write = secure.export_database, secure.write_private
+
+    def disk_full_export(source, source_key, destination, destination_key):
+        export(source, source_key, destination, destination_key)
+        if source.name == "workspace.sqlite3" and phase == "database":
+            raise OSError(errno.ENOSPC, "synthetic full data volume")
+
+    def disk_full_recovery(path, *args, **kwargs):
+        if path == recovery and phase == "recovery":
+            raise OSError(errno.ENOSPC, "synthetic full recovery volume")
+        return write(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(secure, "export_database", disk_full_export)
+        patch.setattr(secure, "write_private", disk_full_recovery)
+        with pytest.raises(OSError) as exc:
+            secure.initialize_workspace(legacy.root, None, recovery, RECOVERY, protect=protection[0])
+    assert exc.value.errno == errno.ENOSPC
+    assert not (legacy.root / secure.GENERATION).exists()
+    assert not recovery.exists()
+    assert not list(legacy.root.glob(".encrypted-*"))
+    assert [digest(path) for path in files] == originals
+    assert capfd.readouterr() == ("", "")
+    vault, wrapped = activate(legacy.root, tmp_path / "retry", protection)
+    snapshot = digest(vault.registry), digest(wrapped)
+    with pytest.raises(StorageError, match="již existuje"):
+        secure.initialize_workspace(legacy.root, None, wrapped, RECOVERY, protect=protection[0])
+    assert (digest(vault.registry), digest(wrapped)) == snapshot
+    assert vault.draft_bytes(org.id, imported.id, draft) == expected
+
+
+@pytest.mark.parametrize("damage", ["sqlite", "xml_hash"])
+def test_corrupt_migration_input_preserves_original_with_safe_diagnostics(tmp_path, protection, capfd, damage):
+    legacy, org, _, _, _, draft = workspace_case(tmp_path / "source")
+    path = legacy.organization_directory(org.id) / "workspace.sqlite3"
+    if damage == "sqlite":
+        path.write_bytes(PERSON)
+    else:
+        with legacy._data(org.id) as db:
+            db.execute("UPDATE drafts SET xml=? WHERE id=?", (PERSON, draft))
+    original = digest(path), digest(legacy.registry)
+    with pytest.raises((sqlite3.DatabaseError, ValueError)) as exc:
+        secure.initialize_workspace(legacy.root, None, tmp_path / "failed.jmhzkey", RECOVERY, protect=protection[0])
+    assert PERSON.decode() not in str(exc.value)
+    assert capfd.readouterr() == ("", "")
+    assert (digest(path), digest(legacy.registry)) == original
+    assert not (legacy.root / secure.GENERATION).exists()
+    assert not list(legacy.root.glob(".encrypted-*"))
+
+
+def test_portable_restore_never_writes_plaintext_sqlite_member(tmp_path, protection, monkeypatch):
+    import io
+    import json
+    from zipfile import ZipFile
+    from app.core import backups
+    from app.core.storage_crypto import BACKUP_MAGIC, create_portable, seal_portable
+
+    legacy, org, _, _, _, _ = workspace_case(tmp_path / "source")
+    raw = (legacy.organization_directory(org.id) / "workspace.sqlite3").read_bytes()
+    dest, _ = activate(tmp_path / "destination", tmp_path / "protected", protection)
+    header, keys = create_portable(PASSWORD, BACKUP_MAGIC)
+    member = "database/workspace.sqlite3"
+    with io.BytesIO() as data:
+        with ZipFile(data, "w") as archive:
+            archive.writestr("manifest.json", json.dumps({"format_version": 1, "encryption": "aes256gcm-sqlcipher",
+                "files": {member: hashlib.sha256(raw).hexdigest(), "metadata.json": hashlib.sha256(b"{}").hexdigest()}}))
+            archive.writestr(member, raw)
+            archive.writestr("metadata.json", b"{}")
+        encrypted = seal_portable(header, keys, data.getvalue())
+    package = tmp_path / "synthetic.jmhzbak"
+    package.write_bytes(encrypted)
+
+    def no_file(path):
+        pytest.fail("A plaintext SQLite member reached disk staging.")
+
+    monkeypatch.setattr(backups, "open_private", no_file)
+    with pytest.raises(ValueError, match="nešifrovanou databázi"):
+        restore_backup(dest, package, digest(package), passphrase=PASSWORD)
+    assert not dest.organizations()
+    assert not list(dest.root.glob(".restore-*"))

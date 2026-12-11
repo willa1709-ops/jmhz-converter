@@ -20,6 +20,7 @@ from app.core.submission_plans import ensure_ledger
 
 MAX_BYTES = 512 * 1024 * 1024
 CHUNK_SIZE = 1024 * 1024
+SQLITE_HEADER = b"SQLite format 3\x00"
 
 
 def digest(path):
@@ -225,8 +226,13 @@ def _restore_backup(workspace, archive_path, approved_sha256, created_packages, 
                     raise ValueError("Neočekávaná položka zálohy.")
                 target = root / name
                 target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-                with archive.open(name) as source, open_private(target) as output:
-                    shutil.copyfileobj(source, output, CHUNK_SIZE)
+                with archive.open(name) as source:
+                    head = source.read(len(SQLITE_HEADER))
+                    if snapshot_key and name == "database/workspace.sqlite3" and head == SQLITE_HEADER:
+                        raise ValueError("Chráněná záloha obsahuje nešifrovanou databázi.")
+                    with open_private(target) as output:
+                        output.write(head)
+                        shutil.copyfileobj(source, output, CHUNK_SIZE)
                 if digest(target) != expected:
                     raise ValueError("Poškozený obsah zálohy.")
         if "metadata.json" not in manifest["files"] or "database/workspace.sqlite3" not in manifest["files"]:

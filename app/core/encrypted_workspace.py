@@ -6,7 +6,6 @@ from tempfile import TemporaryDirectory
 from uuid import UUID, uuid4
 
 from app.core.cipher_database import cipher_connection, export_database, verify_integrity
-from app.core.database import database
 from app.core.organizations import OrganizationWorkspace
 from app.core.private_files import local_path, open_private, write_private
 from app.core.storage_crypto import (KEY_SIZE, RECOVERY_MAGIC, StorageError, StorageKeys,
@@ -57,7 +56,7 @@ def _paths(root, handles, legacy_registry):
         if (root / "organizations").exists():
             raise StorageError("Chybí původní registr organizací.")
         return []
-    guard = handles.enter_context(database(legacy_registry))
+    guard = handles.enter_context(cipher_connection(legacy_registry, None))
     guard.execute("BEGIN IMMEDIATE")
     ids = {row[0] for row in guard.execute("SELECT id FROM organizations")}
     organization_root = local_path(root / "organizations")
@@ -72,7 +71,7 @@ def _paths(root, handles, legacy_registry):
         path = local_path(organization_root / identifier / "workspace.sqlite3")
         if not path.exists():
             continue  # An organization can be registered before it has any data.
-        guard = handles.enter_context(database(path))
+        guard = handles.enter_context(cipher_connection(path, None))
         guard.execute("BEGIN IMMEDIATE")
         from app.core.backups import _verify_snapshot
         _verify_snapshot(guard, identifier)
@@ -93,7 +92,7 @@ def initialize_workspace(root, export_root, recovery_path, passphrase, *, protec
             for name in AUXILIARY_DATABASES:
                 old = local_path(legacy_configuration / name)
                 if old.is_file():
-                    guard = handles.enter_context(database(old))
+                    guard = handles.enter_context(cipher_connection(old, None))
                     guard.execute("BEGIN IMMEDIATE")
                     planned.append((old, Path(name), b"auxiliary/" + name.encode("ascii")))
         key = StorageKeys(os.urandom(KEY_SIZE))

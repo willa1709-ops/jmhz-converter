@@ -85,3 +85,10 @@ def audit_binaries(directory, legacy):
     if not records:
         raise ValueError("No Windows PE binaries found; no EXE build is claimed.")
     return {"status": "static_checks_passed_not_a_runtime_guarantee", "binaries": records}
+
+
+def audit_sqlcipher_linkage(audit):
+    binding, = [record for record in audit["binaries"] if "/sqlcipher3/_sqlite3." in record["file"].lower()]
+    imports = binding["imports"] + binding["delay_imports_review_required"]
+    if any("libcrypto" in library.lower() or "libssl" in library.lower() for library in imports):
+        raise ValueError("SQLCipher unexpectedly depends on a dynamically loaded OpenSSL library.")

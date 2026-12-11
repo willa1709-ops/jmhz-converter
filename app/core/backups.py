@@ -3,6 +3,7 @@
 The independently supplied archive hash establishes integrity, not encryption,
 publisher identity or protection against an administrator controlling both copies.
 """
+from contextlib import contextmanager
 from dataclasses import asdict
 import hashlib
 import json
@@ -18,15 +19,17 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from app.core.organizations import database, dumps, now
 from app.core.packages import load_package, safe_relative
 from app.core.payroll import strict_json
+from app.core.private_files import open_private, write_private
 from app.core.submission_plans import ensure_ledger
 
 MAX_BYTES = 512 * 1024 * 1024
+CHUNK_SIZE = 1024 * 1024
 
 
 def digest(path):
     result = hashlib.sha256()
     with Path(path).open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        for chunk in iter(lambda: stream.read(CHUNK_SIZE), b""):
             result.update(chunk)
     return result.hexdigest()
 
@@ -36,19 +39,23 @@ def create_backup(workspace, organization_id, destination):
     destination = Path(destination)
     if destination.exists():
         raise ValueError("Existující záloha se nepřepisuje.")
-    with database(workspace.registry) as db:
-        row = db.execute("SELECT definition FROM profiles WHERE scope=?", (organization_id,)).fetchone()
-        if row is None:
-            row = db.execute("SELECT definition FROM profiles WHERE scope='shared'").fetchone()
-        current = strict_json(row[0]) if row else None
     with tempfile.TemporaryDirectory(dir=str(workspace.organization_directory(org.id)), prefix=".backup-") as temporary:
         root = Path(temporary)
         snapshot = root / "workspace.sqlite3"
-        with workspace._data(org.id) as source, database(snapshot) as target:
-            source.backup(target)
+        with database(workspace.registry) as db:
+            ensure_ledger(db)
+            # Keep newer registry plans from referencing drafts outside this SQLite snapshot.
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT definition FROM profiles WHERE scope=?", (organization_id,)).fetchone()
+            if row is None:
+                row = db.execute("SELECT definition FROM profiles WHERE scope='shared'").fetchone()
+            current = strict_json(row[0]) if row else None
+            with workspace._data(org.id) as source, database(snapshot) as target:
+                source.backup(target)
+            plans = [dict(r) for r in db.execute("SELECT * FROM submission_plans WHERE organization_id=?", (org.id,))]
+            claims = [dict(r) for r in db.execute("SELECT * FROM guid_claims WHERE organization_id=?", (org.id,))]
         with database(snapshot) as db:
-            if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
-                raise ValueError("Databáze neprošla kontrolou integrity.")
+            _verify_snapshot(db, org.id)
             definitions = [strict_json(r[0]) for r in db.execute("SELECT definition FROM imports")]
         if current:
             definitions.append(current)
@@ -69,25 +76,18 @@ def create_backup(workspace, organization_id, destination):
                     raise ValueError("Stejná verze definic má různý obsah.")
                 files[archive_name] = path
             packages[key] = {"old_directory": key[0], "pin": key[1], "prefix": prefix}
-        with database(workspace.registry) as db:
-            ensure_ledger(db)
-            plans = [dict(r) for r in db.execute("SELECT * FROM submission_plans WHERE organization_id=?", (org.id,))]
-            claims = [dict(r) for r in db.execute("SELECT * FROM guid_claims WHERE organization_id=?", (org.id,))]
         metadata = {"organization": asdict(org), "current_definition": current, "packages": list(packages.values()),
                     "submission_plans": plans, "guid_claims": claims, "encryption": "none"}
         meta = root / "metadata.json"
-        meta.write_text(dumps(metadata), encoding="utf-8")
+        write_private(meta, dumps(metadata).encode("utf-8"))
         files["metadata.json"] = meta
         if len(files) > 4000 or sum(p.stat().st_size for p in files.values()) > MAX_BYTES:
             raise ValueError("Záloha překračuje podporovaný rozsah.")
         manifest = {"format_version": 1, "encryption": "none", "files": {n: digest(p) for n, p in files.items()}}
         created = False
         try:
-            with destination.open("xb") as stream:
+            with open_private(destination) as stream:
                 created = True
-                import os
-                if os.name != "nt":
-                    destination.chmod(0o600)
                 with ZipFile(stream, "w", compression=ZIP_DEFLATED) as archive:
                     archive.writestr("manifest.json", dumps(manifest).encode("utf-8"))
                     for name, path in files.items():
@@ -112,14 +112,49 @@ def restore_backup(workspace, archive_path, approved_sha256):
         raise
 
 
+def _verify_snapshot(db, organization_id):
+    db.execute("PRAGMA trusted_schema=OFF")
+    if (db.execute("PRAGMA integrity_check").fetchone()[0] != "ok" or
+            [r[0] for r in db.execute("SELECT organization_id FROM owner")] != [organization_id] or
+            db.execute("SELECT 1 FROM imports WHERE organization_id<>? LIMIT 1", (organization_id,)).fetchone() or
+            db.execute("PRAGMA foreign_key_check").fetchone()):
+        raise ValueError("Nesouhlasí vlastník, vazby nebo integrita databáze.")
+    if any(hashlib.sha256(row[0]).hexdigest() != row[1] for row in db.execute("SELECT xml,sha256 FROM drafts")):
+        raise ValueError("Databáze obsahuje poškozené pracovní XML.")
+    # Older organization snapshots may predate receipt support.
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='processing_receipts'").fetchone():
+        if any(hashlib.sha256(row[0]).hexdigest() != row[1]
+               for row in db.execute("SELECT content,sha256 FROM processing_receipts")):
+            raise ValueError("Databáze obsahuje poškozený protokol.")
+
+
+@contextmanager
+def _verified_archive(path, temporary, approved_sha256):
+    # Use the same private copy for verification and decompression, even if the
+    # selected file is replaced or modified while the restore is running.
+    result = hashlib.sha256()
+    size = 0
+    with path.open("rb") as source, tempfile.TemporaryFile(dir=str(temporary)) as stage:
+        for chunk in iter(lambda: source.read(CHUNK_SIZE), b""):
+            size += len(chunk)
+            if size > MAX_BYTES:
+                raise ValueError("Záloha překračuje limit velikosti.")
+            result.update(chunk)
+            stage.write(chunk)
+        if result.hexdigest() != approved_sha256:
+            raise ValueError("Záloha nesouhlasí s nezávisle uloženým hashem.")
+        stage.seek(0)
+        with ZipFile(stage) as archive:
+            yield archive
+
+
 def _restore_backup(workspace, archive_path, approved_sha256, created_packages):
     archive_path = Path(archive_path)
-    if (not isinstance(approved_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", approved_sha256)
-            or archive_path.stat().st_size > MAX_BYTES or digest(archive_path) != approved_sha256):
+    if not isinstance(approved_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", approved_sha256):
         raise ValueError("Záloha nesouhlasí s nezávisle uloženým hashem.")
     with tempfile.TemporaryDirectory(dir=str(workspace.root), prefix=".restore-") as temporary:
         root = Path(temporary)
-        with ZipFile(archive_path) as archive:
+        with _verified_archive(archive_path, root, approved_sha256) as archive:
             infos = archive.infolist()
             if len(infos) > 4001 or sum(i.file_size for i in infos) > MAX_BYTES:
                 raise ValueError("Nadlimitní záloha.")
@@ -143,9 +178,9 @@ def _restore_backup(workspace, archive_path, approved_sha256, created_packages):
                 if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
                     raise ValueError("Neplatný hash souboru.")
                 target = root / name
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with archive.open(name) as source, target.open("xb") as output:
-                    shutil.copyfileobj(source, output, 1024 * 1024)
+                target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                with archive.open(name) as source, open_private(target) as output:
+                    shutil.copyfileobj(source, output, CHUNK_SIZE)
                 if digest(target) != expected:
                     raise ValueError("Poškozený obsah zálohy.")
         meta = strict_json((root / "metadata.json").read_text(encoding="utf-8"))
@@ -160,7 +195,7 @@ def _restore_backup(workspace, archive_path, approved_sha256, created_packages):
         parent = destination.parent
         if parent.is_symlink():
             raise ValueError("Datový kořen nesmí být odkaz.")
-        parent.mkdir(exist_ok=True)
+        parent.mkdir(mode=0o700, exist_ok=True)
         relocations = {}
         for entry in meta["packages"]:
             staged = root / safe_relative(entry["prefix"])
@@ -190,12 +225,7 @@ def _restore_backup(workspace, archive_path, approved_sha256, created_packages):
 
         snapshot = root / "database/workspace.sqlite3"
         with database(snapshot) as db:
-            db.execute("PRAGMA trusted_schema=OFF")
-            if (db.execute("PRAGMA integrity_check").fetchone()[0] != "ok" or
-                    [r[0] for r in db.execute("SELECT organization_id FROM owner")] != [identity] or
-                    db.execute("SELECT 1 FROM imports WHERE organization_id<>? LIMIT 1", (identity,)).fetchone() or
-                    db.execute("PRAGMA foreign_key_check").fetchone()):
-                raise ValueError("Nesouhlasí vlastník, vazby nebo integrita databáze.")
+            _verify_snapshot(db, identity)
             plan_ids = {p["id"] for p in meta["submission_plans"]}
             for plan in meta["submission_plans"]:
                 if (plan["organization_id"] != identity or plan["base_id"] is not None and plan["base_id"] not in plan_ids

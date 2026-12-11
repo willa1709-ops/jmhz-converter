@@ -37,6 +37,9 @@ vyžadují doložený přezkum. Žádné smyšlené elementy JMHZ nejsou impleme
 - [Opravy prvního testu Windows 11, výsledky a opakování sestavení](docs/windows11-test-fixes.md)
 
 - [PR #10: obnova, interní verze a plány – příčiny a ruční ověření](docs/windows11-pr10.md)
+- [Technický, bezpečnostní a funkční audit k 10. prosinci 2026](docs/audit-2026-12-10.md)
+- [Předprodukční audit PR #14 a podmínky vydání](docs/preproduction-pr14.md)
+- [Přejímka testovacího balíčku na čisté stanici Windows 11](docs/windows11-preproduction-acceptance.md)
 
 ## Spuštění
 
@@ -53,7 +56,7 @@ Linux / cloud:
 
 ```bash
 python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements-cloud.lock
+.venv/bin/python -m pip install --only-binary=:all: --require-hashes -r requirements-cloud.lock
 .venv/bin/python -m pip install --no-deps --no-build-isolation -e .
 .venv/bin/python -m pytest -q
 .venv/bin/python -m app

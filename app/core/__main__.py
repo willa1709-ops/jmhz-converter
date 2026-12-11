@@ -10,6 +10,7 @@ from app.core.conversion import prepare_conversion
 from app.core.input import read_csv, read_xlsx
 from app.core.mapping import load_profile
 from app.core.methodology import FINAL_BLOCKERS
+from app.core.private_files import write_private
 from app.core.resources import default_official_root
 
 
@@ -33,9 +34,7 @@ def main() -> int:
         source = read_xlsx(args.input) if args.input.suffix.lower() == ".xlsx" else read_csv(args.input, args.encoding, args.delimiter)
         result = prepare_conversion(source, profile, parameters, args.official_root)
         if args.draft_output and result.draft_xml is not None:
-            # Exclusive create: do not overwrite an existing user's draft.
-            with args.draft_output.open("xb") as output:
-                output.write(result.draft_xml)
+            write_private(args.draft_output, result.draft_xml)
         print(json.dumps({"record_count": result.record_count, "xsd_valid": result.xsd_valid,
                           "issues": [asdict(issue) for issue in result.issues],
                           "methodological_validation": result.methodological_validation,

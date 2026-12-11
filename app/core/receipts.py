@@ -236,8 +236,10 @@ def inspect_receipt(content, batch_count=None):
     outcome = "unresolved"
     if items and items[0]["result"] == "ERROR":
         outcome = "rejected"  # General/header rejection wins over per-form OK.
-    elif status == "OK" and all(i["result"] == "OK" for i in items):
+    elif status == "OK" and items and all(i["result"] == "OK" for i in items):
         outcome = "accepted_for_processing"
+    elif status == "OK" and not items:
+        notes.append("processing_details_missing")
     elif status == "ERROR" and items and not notes:
         body = items[1:]
         ok = sum(i["result"] == "OK" for i in body)
@@ -287,7 +289,8 @@ def import_receipt(workspace, organization_id, import_id, draft_id, content, con
         raise ReceiptError("Potvrďte organizaci, měsíc a konkrétní odeslané pracovní XML; protokol nemusí obsahovat VS/období.")
     imported = workspace.get_import(organization_id, import_id)
     org = workspace.organization(organization_id)
-    draft = parse_local_xml(workspace.draft_bytes(org.id, import_id, draft_id))
+    draft_bytes = workspace.draft_bytes(org.id, import_id, draft_id)
+    draft = parse_local_xml(draft_bytes)
     # Bind to the selected original XML, never to whichever import is newest.
     header = draft[0]
     ns = etree.QName(header).namespace
@@ -356,19 +359,23 @@ def import_receipt(workspace, organization_id, import_id, draft_id, content, con
         report["notes"].append("selected_xml_forms_not_all_reported")
         report["outcome"] = "unresolved"
     context = {"confirmed": True, "expected_reference": expected_reference, "batch_count": batch_count,
-               "period": imported.period.iso, "draft_sha256": hashlib.sha256(workspace.draft_bytes(org.id, import_id, draft_id)).hexdigest()}
+               "period": imported.period.iso, "draft_sha256": hashlib.sha256(draft_bytes).hexdigest()}
     if completeness:
         context["expected_concrete_id"] = expected_concrete_id
     sha = hashlib.sha256(content).hexdigest()
     identity = str(uuid5(UUID(org.id), "receipt:" + draft_id + ":" + sha))
     from app.core.remediation import ingest_receipt
     with workspace._data(org.id) as db:
-        previous = db.execute("SELECT id,context FROM processing_receipts WHERE draft_id=? AND sha256=?", (draft_id, sha)).fetchone()
+        db.execute("BEGIN IMMEDIATE")
+        previous = db.execute("SELECT id,context,report FROM processing_receipts WHERE draft_id=? AND sha256=?", (draft_id, sha)).fetchone()
         if previous:
             if previous["context"] != dumps(context):
                 raise ReceiptError("Tento protokol je již uložen s jiným kontextem; historie se nepřepisuje.")
-            ingest_receipt(db, org.id, imported.period.iso, previous["id"], draft_id, report)
+            ingest_receipt(db, org.id, imported.period.iso, previous["id"], draft_id, strict_json(previous["report"]))
             return previous["id"]
+        if parsed.kind in {"dis_processing_result", "cjmhz_completeness"} and db.execute(
+                "SELECT 1 FROM processing_receipts WHERE sha256=?", (sha,)).fetchone():
+            raise ReceiptError("Tento protokol už je v organizaci přiřazen k jinému XML.")
         db.execute("INSERT INTO processing_receipts VALUES (?,?,?,?,?,?,?,?,?)", (identity, import_id, draft_id, now(), sha, parsed.kind, dumps(context), dumps(report), content))
         ingest_receipt(db, org.id, imported.period.iso, identity, draft_id, report)
     return identity
@@ -400,12 +407,10 @@ def receipt_detail(workspace, organization_id, import_id, receipt_id):
 
 
 def save_original(workspace, organization_id, import_id, receipt_id, path):
+    from app.core.private_files import write_private
+
     content = _receipt_row(workspace, organization_id, import_id, receipt_id)["content"]
     try:
-        with Path(path).open("xb") as stream:
-            import os
-            if os.name != "nt":
-                os.fchmod(stream.fileno(), 0o600)
-            stream.write(content)
+        write_private(Path(path), content)
     except OSError:
         raise ReceiptError("Originál nelze uložit. Použijte nový soubor v chráněném umístění; existující soubor se nepřepisuje.") from None

@@ -33,9 +33,12 @@ def build(args):
     if sys.prefix == sys.base_prefix:
         raise ValueError("Use a separate virtual environment, not global Python.")
     win = sys.getwindowsversion()
-    if legacy and (win.major, win.minor, win.service_pack_major) != (6, 1, 1):
+    server_ci = args.windows_server_ci
+    if server_ci and (legacy or win.product_type != 3 or win.major != 10 or win.build < 26100):
+        raise ValueError("The CI build requires Windows Server 2025 x64 and the win11-x64 variant.")
+    if legacy and (win.major, win.minor, win.service_pack_major, win.product_type) != (6, 1, 1, 1):
         raise ValueError("Build/test the Win7 candidate on Win7 SP1.")
-    if not legacy and (win.major != 10 or win.build < 22000):
+    if not legacy and not server_ci and (win.product_type != 1 or win.major != 10 or win.build < 22000):
         raise ValueError("Use Windows 11 for this test build.")
     # Reject dirty/source-tree output before installing anything or creating output.
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=str(REPO), text=True).strip()
@@ -109,12 +112,17 @@ def build(args):
     shutil.copyfile(REPO / "docs/windows-acceptance.md", artifact / "windows-acceptance.md")
     shutil.copyfile(REPO / "docs/cssz-receipts.md", artifact / "cssz-receipts.md")
     shutil.copyfile(REPO / "docs/correction-tracking.md", artifact / "correction-tracking.md")
+    if not legacy:
+        shutil.copyfile(REPO / "docs/windows11-preproduction-acceptance.md", artifact / "windows11-preproduction-acceptance.md")
+        shutil.copyfile(REPO / "packaging/configure-data-acl.ps1", artifact / "configure-data-acl.ps1")
+        shutil.copytree(REPO / "packaging/windows11/acceptance-data", artifact / "synthetic-data" / "protocols")
     (artifact / "Spustit-ukazku.cmd").write_bytes((
         '@echo off\r\nsetlocal\r\nset "JMHZ_DEMO_DIR=%LOCALAPPDATA%\\JMHZ-Converter-Preview\\%RANDOM%-%RANDOM%"\r\n'
         'start "" /wait "%~dp0' + executable.name + '" --demo --demo-directory "%JMHZ_DEMO_DIR%"\r\n'
         'if errorlevel 1 echo Testovaci ukazku se nepodarilo spustit.\r\n').encode("ascii"))
     report = {"status": "test_build_not_accepted", "windows": platform.platform(), "python": sys.version,
               "bits": struct.calcsize("P") * 8, "source_commit": revision, "wheel_manifest_sha256": args.approved_sha256,
+              "build_host_role": "windows_server_ci" if server_ci else "target_workstation",
               "versions": required, "static_pe_checks": binary_audit, "copied_exe_self_test": smoke,
               "target_acceptance": "required_on_clean_machine_without_python", "final_export": "blocked"}
     (artifact / "build-report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
@@ -136,6 +144,7 @@ if __name__ == "__main__":
     parser.add_argument("--wheel-manifest", type=Path, required=True)
     parser.add_argument("--approved-sha256", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--windows-server-ci", action="store_true", help="Build and smoke-test the x64 candidate on Windows Server 2025.")
     options = parser.parse_args()
     options.output = options.output.resolve()
     options.wheelhouse = options.wheelhouse.resolve()

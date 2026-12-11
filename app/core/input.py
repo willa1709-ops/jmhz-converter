@@ -18,10 +18,19 @@ def _headers(values: list[str]) -> tuple[str, ...]:
     return names
 
 
-def read_csv(path: Path, encoding: str = "auto", delimiter: str = "auto") -> SourceTable:
-    if path.stat().st_size > MAX_BYTES:
+def _read_bytes(path: Path) -> bytes:
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
         raise ValueError("Soubor překračuje limit 25 MiB.")
-    raw = path.read_bytes()
+    return raw
+
+
+def read_csv(path: Path, encoding: str = "auto", delimiter: str = "auto") -> SourceTable:
+    return _parse_csv(_read_bytes(path), encoding, delimiter)
+
+
+def _parse_csv(raw: bytes, encoding: str, delimiter: str) -> SourceTable:
     if encoding == "auto":
         try:
             text = raw.decode("utf-8-sig")
@@ -65,15 +74,25 @@ def read_csv(path: Path, encoding: str = "auto", delimiter: str = "auto") -> Sou
 
 
 def read_xlsx(path: Path) -> SourceTable:
+    return _parse_xlsx(_read_bytes(path))
+
+
+def read_source_snapshot(path: Path, encoding: str, delimiter: str) -> tuple[SourceTable, str]:
+    from hashlib import sha256
+
+    raw = _read_bytes(path)
+    table = _parse_xlsx(raw) if path.suffix.lower() == ".xlsx" else _parse_csv(raw, encoding, delimiter)
+    return table, sha256(raw).hexdigest()
+
+
+def _parse_xlsx(raw: bytes) -> SourceTable:
     from openpyxl import load_workbook
     from zipfile import ZipFile
 
-    if path.stat().st_size > MAX_BYTES:
-        raise ValueError("Soubor překračuje limit 25 MiB.")
-    with ZipFile(path) as archive:
+    with ZipFile(io.BytesIO(raw)) as archive:
         if sum(i.file_size for i in archive.infolist()) > 100 * 1024 * 1024:
             raise ValueError("Rozbalený XLSX překračuje limit 100 MiB.")
-    workbook = load_workbook(path, read_only=True, data_only=False, keep_links=False)
+    workbook = load_workbook(io.BytesIO(raw), read_only=True, data_only=False, keep_links=False)
     try:
         sheet = workbook.active
         if sheet.max_row and sheet.max_row > MAX_ROWS + 1:
@@ -85,6 +104,8 @@ def read_xlsx(path: Path) -> SourceTable:
         names = _headers([c.value or "" for c in header])
         rows = []
         for number, row in enumerate(cells, 2):
+            if number > MAX_ROWS + 1:
+                raise ValueError("Překročen limit 100 000 záznamů.")
             if all(c.value is None for c in row):
                 continue
             values, numeric = {}, set()
@@ -103,8 +124,6 @@ def read_xlsx(path: Path) -> SourceTable:
                 else:
                     raise ValueError(f"Řádek {number}: vzorce, chyby, logické a datumové buňky nejsou podporovány.")
             rows.append(SourceRow(number, values, frozenset(numeric)))
-            if len(rows) > MAX_ROWS:
-                raise ValueError("Překročen limit záznamů.")
         if not rows:
             raise ValueError("Soubor neobsahuje datové řádky.")
         return SourceTable(names, tuple(rows))

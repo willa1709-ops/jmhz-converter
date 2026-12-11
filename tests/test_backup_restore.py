@@ -1,9 +1,13 @@
 from pathlib import Path
+import os
 import shutil
+import subprocess
+import sys
 
 import pytest
 
 from app.core.backups import create_backup, restore_backup
+from app.core.database import database
 from app.core.organizations import OrganizationWorkspace
 from app.core.submission_plans import record_plan, history
 from test_monthly_packet import workspace_case, employer_case
@@ -42,6 +46,97 @@ def test_changed_archive_or_wrong_hash_never_creates_an_organization(tmp_path):
     with pytest.raises(ValueError):
         restore_backup(restored, archive, pin)
     assert not restored.organizations()
+
+
+def test_restore_unpack_uses_the_same_private_bytes_as_the_hash(tmp_path, monkeypatch):
+    from app.core import backups
+
+    source, org, _, _, _, _ = workspace_case(tmp_path / "source")
+    archive = tmp_path / "private.zip"
+    pin = create_backup(source, org.id, archive)["sha256"]
+    restored = OrganizationWorkspace(tmp_path / "restored")
+    zip_file = backups.ZipFile
+
+    def unpack(staged, *args, **kwargs):
+        assert hasattr(staged, "read")
+        # Share-mode rules on Windows may prevent replacement while the source
+        # handle is open, but the verified stage must still back decompression.
+        if os.name == "posix":
+            changed = tmp_path / "changed.zip"
+            changed.write_bytes(b"synthetic replacement")
+            changed.replace(archive)
+        return zip_file(staged, *args, **kwargs)
+
+    monkeypatch.setattr(backups, "ZipFile", unpack)
+    assert restore_backup(restored, archive, pin) == org
+    assert not list(restored.root.glob(".restore-*"))
+
+
+def test_backup_rejects_an_existing_draft_with_a_bad_application_hash(tmp_path):
+    source, org, _, _, _, draft = workspace_case(tmp_path / "source")
+    with source._data(org.id) as db:
+        db.execute("UPDATE drafts SET xml=? WHERE id=?", (b"synthetic corruption", draft))
+    archive = tmp_path / "private.zip"
+    with pytest.raises(ValueError, match="poškozené pracovní XML"):
+        create_backup(source, org.id, archive)
+    assert not archive.exists()
+    assert not list(source.organization_directory(org.id).glob(".backup-*"))
+
+
+def exercise_sensitive_files(root):
+    from app.core.receipts import import_receipt, save_original
+    from test_receipts import response
+
+    source, org, _, _, imported, draft = workspace_case(root / "source")
+    raw = response()
+    receipt = import_receipt(source, org.id, imported.id, draft, raw, True)
+    original = root / "synthetic-receipt.xml"
+    save_original(source, org.id, imported.id, receipt, original)
+    assert original.read_bytes() == raw
+    xml = source.write_draft(org.id, imported.id, draft)
+    db_path = source.organization_directory(org.id) / "workspace.sqlite3"
+    with database(db_path) as db:
+        assert db.execute("PRAGMA temp_store").fetchone()[0] == 2
+        db.execute("PRAGMA journal_mode=PERSIST")
+        db.execute("UPDATE owner SET organization_id=?", (org.id,))
+    journal = db_path.with_name("workspace.sqlite3-journal")
+    assert journal.is_file()
+    archive = root / "synthetic-backup.zip"
+    pin = create_backup(source, org.id, archive)["sha256"]
+    restored = OrganizationWorkspace(root / "restored")
+    restore_backup(restored, archive, pin)
+    assert restored.draft_bytes(org.id, imported.id, draft) == xml.read_bytes()
+    assert not list(restored.root.glob(".restore-*"))
+    assert not list(db_path.parent.glob(".backup-*"))
+    return [original, xml, source.registry, db_path, journal, archive, restored.registry,
+            restored.organization_directory(org.id) / "workspace.sqlite3"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX modes")
+def test_sensitive_files_are_private_at_creation_under_umask_022(tmp_path):
+    previous = os.umask(0o022)
+    try:
+        paths = exercise_sensitive_files(tmp_path)
+    finally:
+        os.umask(previous)
+    assert all(path.stat().st_mode & 0o777 == 0o600 for path in paths)
+
+
+@pytest.mark.skipif(sys.platform != "win32" or sys.getwindowsversion().build < 22000,
+                    reason="Modern Windows NTFS and PowerShell check")
+def test_windows_acl_for_databases_journal_backup_and_exports(tmp_path):
+    script = Path(__file__).resolve().parents[1] / "packaging" / "configure-data-acl.ps1"
+    root = tmp_path / "Synthetic Žluťoučký data"
+    run = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+           "-File", str(script), "-DataRoot", str(root)]
+    subprocess.run(run, check=True, timeout=60)
+    paths = exercise_sensitive_files(root)
+    subprocess.run(run + ["-VerifyOnly"], check=True, timeout=60)
+    subprocess.run(["icacls.exe", str(paths[0]), "/grant", "*S-1-5-32-545:(R)"],
+                   check=True, timeout=30)
+    assert subprocess.run(run + ["-VerifyOnly"], capture_output=True, timeout=60).returncode != 0
+    subprocess.run(run, check=True, timeout=60)
+    subprocess.run(run + ["-VerifyOnly"], check=True, timeout=60)
 
 
 def test_backup_preserves_old_offline_definitions_and_relocates_only_storage_paths(tmp_path, monkeypatch):

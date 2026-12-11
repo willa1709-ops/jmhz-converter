@@ -1,0 +1,103 @@
+name: Tests and Windows package
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.10'
+      - name: Install Qt runtime libraries for offscreen tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libx11-6 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0t64
+      - name: Install pinned wheels
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes -r requirements-cloud.lock
+          python -m pip check
+      - name: Full test suite
+        run: python -m pytest -q
+      - name: Synthetic application self-test
+        run: python -m app --self-test --report "$RUNNER_TEMP/jmhz-self-test.json"
+
+  windows-package:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: Check NTFS setup on a fresh synthetic directory
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'jmhz-acl-preflight'
+          & ./packaging/configure-data-acl.ps1 -DataRoot $root
+          Set-Content -LiteralPath (Join-Path $root 'synthetic.txt') -Value 'Synthetic ACL check'
+          python -c "from pathlib import Path; import sys; root = Path(sys.argv[1]) / 'python-private'; root.mkdir(mode=0o700); (root / 'nested.txt').write_text('Synthetic ACL check', encoding='utf-8')" $root
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./packaging/configure-data-acl.ps1 -DataRoot $root -VerifyOnly
+          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ./packaging/configure-data-acl.ps1 -DataRoot $root -VerifyOnly
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Obtain the hash-locked Windows wheelhouse
+        shell: pwsh
+        run: |
+          $manifest = 'packaging/windows11/wheels-candidate.json'
+          $pin = (Get-FileHash $manifest -Algorithm SHA256).Hash.ToLowerInvariant()
+          $env:JMHZ_WHEEL_LOCK = Join-Path $env:RUNNER_TEMP 'jmhz-win11.lock'
+          python -c "import json, os, sys; from pathlib import Path; sys.path.insert(0, 'packaging'); from wheel_inventory import lock_text; Path(os.environ['JMHZ_WHEEL_LOCK']).write_text(lock_text(json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))), encoding='utf-8')" $manifest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip download --only-binary=:all: --require-hashes --no-deps --dest "$env:RUNNER_TEMP/jmhz-wheels" -r $env:JMHZ_WHEEL_LOCK
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "JMHZ_WHEEL_MANIFEST_SHA256=$pin" >> $env:GITHUB_ENV
+      - name: Test, build and run the copied executable
+        shell: pwsh
+        run: |
+          python -m venv "$env:RUNNER_TEMP/jmhz-venv"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/jmhz-venv/Scripts/python.exe" packaging/build_windows.py --variant win11-x64 --windows-server-ci --wheelhouse "$env:RUNNER_TEMP/jmhz-wheels" --wheel-manifest packaging/windows11/wheels-candidate.json --approved-sha256 $env:JMHZ_WHEEL_MANIFEST_SHA256 --output "$env:RUNNER_TEMP/jmhz-package"
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jmhz-windows-x64-ci
+          path: ${{ runner.temp }}/jmhz-package/JMHZ-Converter-Win11-x64.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  dependency-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.10'
+      - run: |
+          python -m pip install --only-binary=:all: pip-audit==2.10.1
+      - name: Audit Linux and Windows x64 wheels
+        run: |
+          pip-audit --disable-pip --no-deps -r requirements-cloud.lock
+          pip-audit --disable-pip --no-deps -r packaging/windows11/requirements-candidate.txt

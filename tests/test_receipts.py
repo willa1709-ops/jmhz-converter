@@ -1,7 +1,5 @@
 """Synthetic receipts use the documented DIS format, not invented cJMHZ XML."""
 import json
-from pathlib import Path
-from zipfile import ZipFile
 
 from lxml import etree
 import pytest
@@ -42,11 +40,16 @@ def test_documented_dis_rules_not_monthly_completeness(status, header, body, bat
     assert not result.safe_diagnostics()["submission_ready"]
 
 
-def test_supplied_official_envelope_example_and_namespace_matching():
-    archive = Path(__file__).parents[1] / "schemas/official/2027/mpsv-jmhz-protokoly-mh-v1.5.zip"
-    with ZipFile(archive) as z:
-        example = z.read(next(n for n in z.namelist() if n.endswith('.xml')))
-    parsed = inspect_receipt(example)
+def test_synthetic_official_envelope_shape_and_namespace_matching():
+    gov, cssz = f"{{{GOV}}}", f"{{{CSSZ}}}"
+    envelope = etree.Element(gov + "GovTalkMessage")
+    header = etree.SubElement(envelope, gov + "Header")
+    details = etree.SubElement(header, gov + "MessageDetails")
+    etree.SubElement(details, gov + "Class").text = "CSSZ_JMHZ"
+    body = etree.SubElement(envelope, gov + "Body")
+    message = etree.SubElement(body, cssz + "Message", eType="response")
+    etree.SubElement(message, cssz + "Body").append(etree.fromstring(response(namespace=CSSZ)))
+    parsed = inspect_receipt(etree.tostring(envelope))
     assert parsed.kind == "dis_processing_result" and parsed.outcome == "accepted_for_processing"
     assert parsed.private["signature_verified"] is False
     assert inspect_receipt(response(namespace=CSSZ)).outcome == "accepted_for_processing"
@@ -74,6 +77,14 @@ def test_duplicates_wrapping_ambiguity_and_unknown_results():
     assert inspect_receipt(etree.tostring(root)).kind == 'xml_attachment'
     with pytest.raises(ReceiptError):
         inspect_receipt(response(), True)
+
+
+def test_ok_without_any_processing_details_requires_review():
+    root = etree.fromstring(response())
+    root.remove(root[0])
+    parsed = inspect_receipt(etree.tostring(root))
+    assert parsed.outcome == "unresolved"
+    assert "processing_details_missing" in parsed.private["notes"]
 
 
 def test_diagnostics_do_not_include_private_identity_or_error_text():
@@ -111,6 +122,33 @@ def test_context_guid_reference_history_isolation_and_identity_conflict(tmp_path
     with pytest.raises(ReceiptError):
         import_receipt(w, org.id, imported.id, draft, etree.tostring(conflict), True)
     assert w.get_import(org.id, imported.id).source == imported.source
+
+
+def test_same_dis_receipt_cannot_be_assigned_to_another_month(tmp_path):
+    from test_employee_xml import case, OFFICIAL
+    from test_monthly_packet import employer_case
+    from app.core.models import SourceRow, SourceTable
+    from app.core.periods import Period
+
+    w, org, _, _, original, original_draft = workspace_case(tmp_path)
+    _, employee, values, _, parameters = case(2027)
+    period = Period(2027, 10)
+    assert original.period != period
+    # The same FORM GUID in two locally staged imports cannot disambiguate a DIS response.
+    values = dict(values, period="2027-10", target_10354="2027-10-01", target_10355="2027-10-31")
+    incoming = w.import_table(org.id, period, SourceTable(tuple(values), (SourceRow(2, values),)))
+    monthly, employer = employer_case(2027)
+    employer_values = dict(employer.rows[0].values, period="2027-10")
+    eid = w.import_employer_table(org.id, incoming.id, SourceTable(employer.columns, (SourceRow(2, employer_values),)), monthly)
+    second_draft, result = w.prepare_monthly_draft(org.id, incoming.id, eid, employee,
+                                                  dict(parameters, month=10, filled_at="2027-11-01T12:00:00"), OFFICIAL)
+    assert result.xsd_valid, result.issues
+    receipt = response()
+    existing = import_receipt(w, org.id, original.id, original_draft, receipt, True)
+    with pytest.raises(ReceiptError, match="přiřazen k jinému XML"):
+        import_receipt(w, org.id, incoming.id, second_draft, receipt, True)
+    assert not receipt_history(w, org.id, incoming.id)
+    assert receipt_history(w, org.id, original.id)[0]["id"] == existing
 
 
 def test_attachments_backup_restore_and_corruption_detection(tmp_path):

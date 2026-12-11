@@ -8,4 +8,17 @@ dist/
 !packaging/windows7/JMHZ-Converter-Win7-x86.spec
 !packaging/windows11/JMHZ-Converter-Win11-x64.spec
 *.sqlite3
+*.sqlite3-*
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.draft.xml
+*.zfo
+*.pfx
+*.p12
+*.key
+.env
+.env.*
+!.env.example
 local/

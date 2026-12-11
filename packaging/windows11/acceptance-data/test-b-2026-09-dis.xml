@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Syntetická přejímka Converteru. TEST Organizace B, září 2026. -->
+<ProcessingResult type="CSSZ_JMHZ" version="1,0" result="OK" vlastniIdPodani="TEST-B-DIS-1">
+  <Details>
+    <Item subtype="" sqnr="" identifier="" result="OK"/>
+    <Item subtype="SOUHRN" sqnr="" identifier="" result="OK"/>
+    <Item subtype="PVPOJ" sqnr="" identifier="" result="OK"/>
+    <Item subtype="FORM" sqnr="b93a80f2-cf38-562e-80d0-97db44621769" identifier=";" result="OK"/>
+    <Item subtype="FORM" sqnr="74235022-14e9-523e-a183-748213e66f5b" identifier=";" result="OK"/>
+  </Details>
+</ProcessingResult>

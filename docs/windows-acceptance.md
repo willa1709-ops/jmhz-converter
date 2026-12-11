@@ -1,7 +1,8 @@
 # Krátká přejímka Windows sestav
 
-Vyplnit **samostatně** pro Win7 SP1 x86 a Win11 x64. Zatím žádná Windows přejímka
-neproběhla. Pouze syntetická data; DB/zálohy nejsou šifrované. Win7 je nepodporovaný
+Vyplnit **samostatně** pro Win7 SP1 x86 a Win11 x64. Úplná přejímka na čisté cílové
+stanici čeká na provedení. Pro Win11 použijte [podrobný scénář](windows11-preproduction-acceptance.md).
+Používejte syntetická data. DB a zálohy jsou v plaintextu. Win7 je nepodporovaný
 OS s dodatečným bezpečnostním rizikem. Síť má být odpojená, účet bez administrátora.
 
 Záznam: OS/build/SP/KB/CRT, RAM/CPU, DPI/rozlišení, commit, SHA-256 ZIP a

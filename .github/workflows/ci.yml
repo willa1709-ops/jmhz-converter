@@ -56,6 +56,8 @@ jobs:
           & ./packaging/configure-data-acl.ps1 -DataRoot $root
           Set-Content -LiteralPath (Join-Path $root 'synthetic.txt') -Value 'Synthetic ACL check'
           & ./packaging/configure-data-acl.ps1 -DataRoot $root -VerifyOnly
+          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ./packaging/configure-data-acl.ps1 -DataRoot $root -VerifyOnly
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Obtain the hash-locked Windows wheelhouse
         shell: pwsh
         run: |

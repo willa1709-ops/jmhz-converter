@@ -4,6 +4,10 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'This command requires Windows and NTFS.' }
+# Use the ACL provider from this host. A PowerShell 7 parent can pass a module
+# search path that otherwise makes Windows PowerShell load an incompatible DLL.
+$aclModule = Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Security/Microsoft.PowerShell.Security.psd1'
+Import-Module -Name $aclModule -ErrorAction Stop
 $full = [IO.Path]::GetFullPath($DataRoot).TrimEnd('\')
 $driveRoot = [IO.Path]::GetPathRoot($full + '\')
 if ($full.StartsWith('\\') -or $full -eq $driveRoot.TrimEnd('\')) {
@@ -64,7 +68,7 @@ if (-not $VerifyOnly) {
     try {
         foreach ($entry in $entries) {
             $stage = 'read ACL'
-            $acl = Get-Acl -LiteralPath $entry.Path
+            $acl = Microsoft.PowerShell.Security\Get-Acl -LiteralPath $entry.Path
             if ($entry.Directory) {
                 $inherit = $inheritAll
             } else {
@@ -83,7 +87,7 @@ if (-not $VerifyOnly) {
                 $acl.AddAccessRule($rule)
             }
             $stage = 'write ACL'
-            Set-Acl -LiteralPath $entry.Path -AclObject $acl
+            Microsoft.PowerShell.Security\Set-Acl -LiteralPath $entry.Path -AclObject $acl
         }
     } catch {
         throw ("ACL update failed at '{0}' ({1}). Keep the application closed and verify the data tree." -f $stage, $_.FullyQualifiedErrorId)
@@ -91,7 +95,7 @@ if (-not $VerifyOnly) {
 }
 
 foreach ($entry in $entries) {
-    $acl = Get-Acl -LiteralPath $entry.Path
+    $acl = Microsoft.PowerShell.Security\Get-Acl -LiteralPath $entry.Path
     $owner = $acl.GetOwner($sidType).Value
     if ($owner -notin $allowedOwners) { throw 'The data ACL has an unexpected owner.' }
     if ($entry.Path -eq $full -and -not $acl.AreAccessRulesProtected) { throw 'The data root still inherits access.' }

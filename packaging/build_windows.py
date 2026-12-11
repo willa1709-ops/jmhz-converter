@@ -180,4 +180,4 @@ if __name__ == "__main__":
     try:
         build(options)
     except Exception as error:
-        parser.exit(2, f"Windows test build failed ({type(error).__name__}): {error}\n")
+        parser.exit(2, f"Windows test build failed ({type(error).__name__}): {error}\nNo accepted EXE is claimed.\n")

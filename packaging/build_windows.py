@@ -139,9 +139,10 @@ def build(args):
         licenses = artifact / "native-licenses"
         licenses.mkdir()
         with ZipFile(args.wheelhouse / wheel) as archive:
-            for name in ("LICENSE", "LICENSE.OpenSSL.txt", "LICENSE.SQLCipher.txt", "LICENSE.SQLite.txt"):
-                entry, = [item for item in archive.namelist() if item.endswith("/licenses/" + name)]
-                (licenses / (name if name.endswith(".txt") else name + ".txt")).write_bytes(archive.read(entry))
+            for license_name in ("LICENSE", "LICENSE.OpenSSL.txt", "LICENSE.SQLCipher.txt", "LICENSE.SQLite.txt"):
+                entry, = [item for item in archive.namelist() if item.endswith("/licenses/" + license_name)]
+                filename = license_name if license_name.endswith(".txt") else license_name + ".txt"
+                (licenses / filename).write_bytes(archive.read(entry))
         shutil.copyfile(REPO / "packaging/configure-data-acl.ps1", artifact / "configure-data-acl.ps1")
         shutil.copytree(REPO / "packaging/windows11/acceptance-data", artifact / "synthetic-data" / "protocols")
     (artifact / "Spustit-ukazku.cmd").write_bytes((

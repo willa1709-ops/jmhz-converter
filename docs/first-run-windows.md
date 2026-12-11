@@ -20,8 +20,8 @@ přejímky, nesmí se řešit stahováním neznámých DLL. Před spuštěním p
 SHA-256 ZIP s nezávisle získaným údajem sestavovatele. Umístění může obsahovat
 mezery a české znaky. Program nepotřebuje aktuální adresář nastavený na svou složku.
 
-**V prostředí Codexu Windows ZIP/EXE zatím nevznikly. Tento návod popisuje jejich
-připravené sestavení a následnou přejímku, nikoliv existující vydání.**
+Pro Win11 x64 je kandidát dostupný z Windows Server buildu v GitHub Actions.
+Podrobný postup pro čistou stanici je v [přejímce Windows 11](windows11-preproduction-acceptance.md).
 
 ## Nejrychlejší ukázka
 

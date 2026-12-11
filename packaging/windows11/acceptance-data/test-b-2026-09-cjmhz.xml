@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Syntetická přejímka Converteru. TEST Organizace B, září 2026. -->
+<ProtokolOZpracovani xmlns="http://schemas.cssz.cz/JMHZ/ProtokolOZpracovani/2026">
+  <datumProtokolu>2026-10-02T12:00:00+02:00</datumProtokolu>
+  <variabilniSymbol>0000000002</variabilniSymbol>
+  <idKonkretnihoPodani>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</idKonkretnihoPodani>
+  <datumPodani>2026-10-01T12:00:00+02:00</datumPodani>
+  <idPodani>751991a8-cf6f-5e34-bbf1-6fa0f30b47ac</idPodani>
+  <mesic>09</mesic><rok>2026</rok>
+  <stavMH><kod>4</kod><nazev>Hlášení je částečně přijato</nazev></stavMH>
+  <chybySeznam>
+    <chyba>
+      <id>TEST-CASE-1</id><typChyby>zpracovani</typChyby><castPodani>form</castPodani>
+      <idFormulare>b93a80f2-cf38-562e-80d0-97db44621769</idFormulare>
+      <kod>TEST-1</kod><popis>Syntetický původní nález.</popis>
+    </chyba>
+  </chybySeznam>
+</ProtokolOZpracovani>

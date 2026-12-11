@@ -51,6 +51,34 @@ def test_source_and_frozen_resource_layouts_ignore_working_directory(tmp_path, m
         load_suite()
 
 
+def test_packaged_windows_protocols_cover_month_rejection_and_review(tmp_path):
+    from app.core.receipts import ReceiptError, import_receipt, receipt_detail
+    from app.core.remediation import cases, prepare_correction, link_reply, close_after_review
+
+    folders = ROOT / "packaging/windows11/acceptance-data"
+    assert {path.name for path in folders.iterdir()} == {
+        "test-b-2026-09-dis.xml", "test-b-2026-09-cjmhz.xml", "test-b-2026-09-followup.xml"}
+    dis, original, followup = (
+        (folders / ("test-b-2026-09-" + suffix + ".xml")).read_bytes() for suffix in ("dis", "cjmhz", "followup"))
+    workspace, entries = seed_workspace(tmp_path / "source")
+    _, org, imported, draft = next(entry for entry in entries if entry[0]["id"] == "b-2026-09")
+    _, _, other, other_draft = next(entry for entry in entries if entry[0]["id"] == "b-2027-09")
+    with pytest.raises(ReceiptError, match="VS, období"):
+        import_receipt(workspace, org.id, other.id, other_draft, original, True)
+    dis_id = import_receipt(workspace, org.id, imported.id, draft, dis, True, expected_reference="TEST-B-DIS-1")
+    assert receipt_detail(workspace, org.id, imported.id, dis_id)["report"]["outcome"] == "accepted_for_processing"
+    first = import_receipt(workspace, org.id, imported.id, draft, original, True)
+    finding = next(case for case in cases(workspace, org.id, imported.period) if case["source_receipt_id"] == first)
+    repair = prepare_correction(workspace, org.id, imported.period, [finding["id"]], imported.id, draft,
+                                "Syntetická návaznost bez skutečného odeslání.", True)
+    later = import_receipt(workspace, org.id, imported.id, draft, followup, True)
+    link_reply(workspace, org.id, repair, imported.id, later, "Ruční syntetický přezkum reference.", True)
+    close_after_review(workspace, org.id, finding["id"], repair, imported.id, later,
+                       "Ověření rozsahu historického syntetického nálezu.", True)
+    assert next(case for case in cases(workspace, org.id, imported.period)
+                if case["id"] == finding["id"])["state"] == "closed_by_review"
+
+
 def test_command_line_self_test_from_foreign_cwd_and_no_report_overwrite(tmp_path):
     env = dict(os.environ, PYTHONPATH=str(ROOT), QT_QPA_PLATFORM="windows" if os.name == "nt" else "offscreen")
     report = tmp_path / "report.json"

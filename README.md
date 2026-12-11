@@ -38,6 +38,8 @@ vyžadují doložený přezkum. Žádné smyšlené elementy JMHZ nejsou impleme
 
 - [PR #10: obnova, interní verze a plány – příčiny a ruční ověření](docs/windows11-pr10.md)
 - [Technický, bezpečnostní a funkční audit k 10. prosinci 2026](docs/audit-2026-12-10.md)
+- [Předprodukční audit PR #14 a podmínky vydání](docs/preproduction-pr14.md)
+- [Přejímka testovacího balíčku na čisté stanici Windows 11](docs/windows11-preproduction-acceptance.md)
 
 ## Spuštění
 

@@ -1,14 +1,25 @@
 """Short SQLite transactions that release the file on every exit path."""
 from contextlib import contextmanager
+import os
 import sqlite3
+
+from app.core.private_files import open_private
 
 
 @contextmanager
 def database(path):
+    if os.name == "posix" and str(path) != ":memory:":
+        # SQLite's default create mode may grant group/world read under umask 022.
+        try:
+            with open_private(path):
+                pass
+        except FileExistsError:
+            pass
     connection = sqlite3.connect(str(path))
     try:
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute("PRAGMA temp_store=MEMORY")
         with connection:
             yield connection
     finally:

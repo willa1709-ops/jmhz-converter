@@ -112,6 +112,10 @@ def build(args):
     shutil.copyfile(REPO / "docs/windows-acceptance.md", artifact / "windows-acceptance.md")
     shutil.copyfile(REPO / "docs/cssz-receipts.md", artifact / "cssz-receipts.md")
     shutil.copyfile(REPO / "docs/correction-tracking.md", artifact / "correction-tracking.md")
+    if not legacy:
+        shutil.copyfile(REPO / "docs/windows11-preproduction-acceptance.md", artifact / "windows11-preproduction-acceptance.md")
+        shutil.copyfile(REPO / "packaging/configure-data-acl.ps1", artifact / "configure-data-acl.ps1")
+        shutil.copytree(REPO / "packaging/windows11/acceptance-data", artifact / "synthetic-data" / "protocols")
     (artifact / "Spustit-ukazku.cmd").write_bytes((
         '@echo off\r\nsetlocal\r\nset "JMHZ_DEMO_DIR=%LOCALAPPDATA%\\JMHZ-Converter-Preview\\%RANDOM%-%RANDOM%"\r\n'
         'start "" /wait "%~dp0' + executable.name + '" --demo --demo-directory "%JMHZ_DEMO_DIR%"\r\n'

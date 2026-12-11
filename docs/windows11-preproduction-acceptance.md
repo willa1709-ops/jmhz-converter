@@ -6,7 +6,7 @@ Použijte čistý klientský Windows 11 x64 s aktualizacemi, NTFS a dvěma stand
 
 1. Zaznamenejte edici a sestavení Windows, architekturu, DPI, volné místo, verzi PowerShellu, datum a roli účtu. Při kontrole `Get-Command python, py -ErrorAction SilentlyContinue` rozlište skutečně nainstalovaný Python od zástupného příkazu Microsoft Store. Kandidát se přejímá bez samostatně instalovaného Pythonu.
 2. Stáhněte artefakt z úspěšného běhu uvedeného v PR. Z vnějšího ZIPu s artefaktem vyjměte `JMHZ-Converter-Win11-x64.zip`. Porovnejte jeho SHA-256 s hodnotou z nezávisle zobrazeného logu sestavení. SHA-256 vnějšího ZIPu GitHubu a vnitřního distribučního ZIPu se liší.
-3. Rozbalte celou složku do nové cesty s mezerami a českými znaky. Ponechte EXE společně s DLL a složkou `_internal`. V `build-report.json` ověřte očekávaný commit, Qt6/PySide6, x64, `build_host_role` a výsledek `copied_exe_self_test`. Standardní ZIP má stav `test_build_not_accepted`. Evidujte případné hlášení SmartScreen a podpis EXE ve vlastnostech souboru. Podnikové zásady spouštění aplikací použijte beze změny.
+3. Rozbalte celou složku do nové cesty s mezerami a českými znaky. Ponechte EXE společně s DLL a složkou `_internal`. V `build-report.json` ověřte očekávaný commit, Qt 6.12.1, CPython 3.14.11 x64, `build_host_role` a výsledek `copied_exe_self_test`. Standardní ZIP má stav `test_build_not_accepted`. Evidujte případné hlášení SmartScreen a podpis EXE ve vlastnostech souboru. Podnikové zásady spouštění aplikací použijte beze změny.
 4. Porovnejte SHA-256 souboru `SHA256SUMS.txt` s nezávislou hodnotou z logu. Následující příkazy zkontrolují soubory a neočekávané položky. Spusťte je z rozbalené složky před vytvořením výstupů.
 
 ```powershell
@@ -38,7 +38,7 @@ foreach ($file in $actual) {
 Pod JmhzTester zavřete aplikaci. Skript nastavuje DACL v celém zadaném stromu. Předejte mu nový, lokální testovací kořen určený pro tento účel. Očekávejte návratový kód 0, `data: synthetic_only`, `status: passed`, `frozen: true`, `qt_binding: PySide6` a `final_export: blocked`. Použijte nové cesty pro report i demo.
 
 ```powershell
-$root = Join-Path $env:LOCALAPPDATA 'JMHZ-Přejímka-14'
+$root = Join-Path $env:LOCALAPPDATA 'JMHZ-Přejímka-15'
 $package = (Get-Location).Path
 & (Join-Path $package 'configure-data-acl.ps1') -DataRoot $root
 $exe = Join-Path $package 'JMHZ-Converter-Win11-x64.exe'
@@ -49,6 +49,8 @@ Start-Process -FilePath $exe -WorkingDirectory $env:WINDIR -ArgumentList ('--dem
 ```
 
 Ověřte češtinu, dostupnost tlačítek při 1024×720 a DPI 100/125/150 %, zástupce s jinou pracovní složkou a korektní zavření bez otevřeného SQLite souboru. Druhý pokus se stejnou cestou reportu musí vrátit 2 a zachovat hash.
+
+V samostatně vytvořeném reportu ověřte, že `versions.sqlcipher_loaded_from_bundle` je `true`, `sqlcipher` uvádí `4.21.0 community`, `sqlcipher_crypto` uvádí `OpenSSL 3.5.10 1 Dec 2026` a `cryptography_openssl` uvádí `OpenSSL 4.1.1 1 Dec 2026`. Porovnejte také `python_openssl`, `python_sqlite`, `python_expat`, `python_zlib`, `libxml2` a `libxslt` s reportem daného buildu.
 
 ## 3. Import, XML a protokoly
 
@@ -64,12 +66,13 @@ Ověřte češtinu, dostupnost tlačítek při 1024×720 a DPI 100/125/150 %, z�
 
 ## 4. Záloha, obnova a oprávnění
 
-1. Pro B vytvořte **Nešifrovaná záloha…** do nového ZIPu v testovacím kořeni. Uložte SHA-256 mimo ZIP do testovacího záznamu. Pokus o druhé uložení přes stejnou cestu musí zachovat původní soubor. Před obnovou si poznamenejte počty importů, XML, protokolů a nálezů a SHA-256 vybraného originálu.
-2. Pro obnovu spusťte EXE běžně ve stejném čistém profilu po zavření dema. Připravte chráněný výchozí kořen Qt v tomto profilu před obnovou. Na běžném čistém Windows je `%APPDATA%\JMHZ Converter\workspace`. Ověřte skutečnou cestu v systému. V demo režimu se B už nachází v registru a slouží pro negativní kontrolu duplicity.
-3. V prázdném výchozím prostoru zvolte **Obnovit novou organizaci…**. Chybný pin má zanechat prázdný registr. Správný pin obnoví právě B a zachová importy, pracovní XML, SHA-256 originálu a uzavření `TEST-1`. Zopakujte otevření po restartu. Znovu použijte stejnou zálohu a potvrďte odmítnutí duplicity. Poškoďte pouze kopii testovacího ZIPu a ověřte odmítnutí při původním pinu.
-4. Pod JmhzTester použijte `configure-data-acl.ps1 -DataRoot <kořen> -VerifyOnly` na zdrojový i cílový strom. Kořen má DACL účtu aplikace a SYSTEM. Podřízené položky mohou mít také bezpečnou nativní DACL CPythonu pro SYSTEM, Administrators a vlastníka. Zahrňte registr, organizační DB, pracovní XML, export protokolu, ZIP a obnovenou DB. Když jsou při zápisu přítomny `-journal`, `-wal` nebo `-shm`, zkontrolujte i jejich DACL. Běžné ukončení zálohy nebo obnovy má odstranit pracovní adresáře `.backup-*` a `.restore-*`.
+1. Zavřete demo a zvolte nový testovací profil Windows. Pro zkoušku migrace vložte jeho uzavřenou syntetickou kopii `source` do výchozího datového kořene Qt. Na běžném Windows je to `%APPDATA%\JMHZ Converter\workspace`. Před prvním spuštěním zaznamenejte hashe kopií registru a pracovní DB. Při běžném spuštění potvrďte migraci do `encrypted-v1`, uložte samostatný `.jmhzkey` a porovnejte hashe původních DB i počty importů, XML, protokolů a nálezů. Opakované spuštění má otevřít stejnou šifrovanou generaci.
+2. V chráněném profilu vytvořte pro B **Šifrovanou zálohu…** do nového `.jmhzbak`, uložte SHA-256 nezávislou cestou a použijte testovací heslo. Opakované uložení na stejnou cestu musí zachovat původní soubor. Po zavření aplikace odložte pouze syntetický `local-key.dpapi` mimo testovací strom. Ověřte, že se zobrazí nabídka obnovy a odmítnutí funguje bez otevření původní plaintext generace. Pomocí `.jmhzkey` a hesla znovu ověřte dostupnost dat.
+3. Na druhé čisté stanici Windows 11 pod samostatným standardním profilem spusťte EXE běžně a vytvořte nový šifrovaný prostor. Přeneste pouze syntetickou `.jmhzbak` a ověřte SHA-256 odděleně. V **Obnovit novou organizaci…** vyzkoušejte chybný pin, chybné heslo a poškozenou kopii zálohy. Registr musí zůstat prázdný. Správný pin a heslo obnoví B s historií XML, SHA-256 originálu protokolu a uzavřeným `TEST-1`. Po restartu zopakujte otevření a ověřte odmítnutí druhé obnovy téže organizace.
+4. Pod JmhzTester použijte `configure-data-acl.ps1 -DataRoot <kořen> -VerifyOnly` na zdrojový i cílový chráněný strom. Kořen má DACL účtu aplikace a SYSTEM. Podřízené položky mohou mít také bezpečnou nativní DACL CPythonu pro SYSTEM, Administrators a vlastníka. Zahrňte registr, organizační DB, kopii XML a protokolu po potvrzení exportu a obnovenou DB. Když jsou přítomny `-journal`, `-wal` nebo `-shm`, zkontrolujte i jejich DACL. Běžné ukončení zálohy nebo obnovy má odstranit pracovní adresáře `.backup-*` a `.restore-*`.
 5. Pod standardním účtem JmhzProbe zkuste otevřít výše uvedené cesty. Vyžadujte skutečné zamítnutí. Pro kontrolu předem ověřte, že JmhzProbe může otevřít kontrolní syntetický soubor určený oběma účtům mimo datový strom. Přístup správce obnovujícího vlastnictví nepatří do této zkoušky.
 6. Zkontrolujte `%TEMP%`, dočasné adresáře aplikace, konzolové výstupy a systémové záznamy po běžném i neúspěšném běhu. Vyhledávejte umělý identifikátor či testovací popis bez kopírování obsahu do protokolu. Zaznamenejte také konfiguraci crash dumpů a stránkovacího souboru.
+7. Samostatné jednorázové kopie syntetické migrace použijte pro tři poruchy. Na malém laboratorním svazku s omezeným místem vyvolejte selhání zápisu, při druhém pokusu ukončete proces před aktivací a ve třetím pokusu poškoďte hlavičku kopie DB. Ověřte, že nevznikla aktivní generace, původní kopie a diagnostika odpovídají scénáři a staging neobsahuje čitelnou DB. Po obnovení místa, opravě příčiny nebo nahrazení poškozené kopie opakujte migraci s novým cílem pro `.jmhzkey`.
 
 ## 5. Záznam přejímky
 

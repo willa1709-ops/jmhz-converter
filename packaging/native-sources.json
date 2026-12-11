@@ -1,0 +1,11 @@
+{
+  "sqlcipher3": {"version": "0.6.5+jmhz1", "directory": "sqlcipher3-0.6.5", "url": "https://files.pythonhosted.org/packages/8b/89/6f67a4ea4e837f32b837808665c03b9caca82b3df699c870676b362d6df5/sqlcipher3-0.6.5.tar.gz", "sha256": "368a77f1bc8f6a5b88a7b0774bcf681dc8127511948727a359223629efd9d634"},
+  "sqlcipher": {"version": "4.21.0", "directory": "sqlcipher-4.21.0", "url": "https://codeload.github.com/sqlcipher/sqlcipher/tar.gz/refs/tags/v4.21.0", "sha256": "d5dbdde14020dcfaf30467b76481d3ea69abfd587197ada3faa56da85749895e"},
+  "openssl": {"version": "3.5.10", "directory": "openssl-3.5.10", "url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz", "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"},
+  "amalgamation": {
+    "sqlite3.c": "db565bf8e296879ea1056b77e2ea57a36c3272c0c17f93bbc893614628984c7b",
+    "sqlite3.h": "e36eb6ed4de77e56a633866a8f84ed339785662d0cf79cf099f420b638bf28ec",
+    "LICENSE.md": "2a2826f6acf46fa650730cf42cbb22a642be33a7ef119c9c4f4bf6daf3bef48e",
+    "SQLITE_LICENSE.md": "595e823c2ada6c839679e693bee1f4d7f88e2d34ac99a913ae41e3d43fb10c7d"
+  }
+}

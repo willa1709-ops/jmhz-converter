@@ -22,9 +22,10 @@ from app.core.resources import default_official_root
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, on_import=None, organization_context=None, xml_scenario_allowed=True) -> None:
+    def __init__(self, on_import=None, organization_context=None, xml_scenario_allowed=True, *, workspace=None) -> None:
         super().__init__()
         self.on_import = on_import
+        self.workspace = workspace
         self.organization_context = organization_context
         self.xml_scenario_allowed = xml_scenario_allowed
         self.setWindowTitle("JMHZ Converter – pracovní prototyp")
@@ -126,7 +127,11 @@ class MainWindow(QMainWindow):
         self.draft_preview = QTextEdit()
         self.draft_preview.setReadOnly(True)
         xml.addWidget(self.draft_preview)
-        self.definitions_page = DefinitionsPage()
+        if workspace is not None and workspace.encrypted:
+            filename = "definitions.sqlite3"
+            self.definitions_page = DefinitionsPage(workspace.root / filename, database_key=workspace.auxiliary_key(filename))
+        else:
+            self.definitions_page = DefinitionsPage()
         self.tabs.addTab(self.definitions_page, "Definice JMHZ")
         settings = self.page("Nastavení")
         settings.addWidget(QLabel("Bez síťové komunikace a telemetrie. Importovaná mzdová data se automaticky neukládají.\n"
@@ -301,6 +306,15 @@ class MainWindow(QMainWindow):
                 return
 
     def save_profile(self) -> None:
+        if self.workspace is not None and self.workspace.encrypted:
+            try:
+                profile = self.current_profile()
+                name = "config.sqlite3"
+                Store(self.workspace.root / name, self.workspace.auxiliary_key(name)).save_profile(profile)
+                QMessageBox.information(self, "Profil", "Profil byl uložen do šifrovaného úložiště.")
+            except Exception:
+                QMessageBox.warning(self, "Profil", "Profil nelze uložit.")
+            return
         path, _ = QFileDialog.getSaveFileName(self, "Uložit profil", "mapping.json", "JSON (*.json)")
         if not path:
             return
@@ -313,6 +327,20 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Profil", "Profil nelze uložit. Ověřte pravidla a přístup k souboru.")
 
     def load_profile(self) -> None:
+        if self.workspace is not None and self.workspace.encrypted:
+            from PySide6.QtWidgets import QInputDialog
+            filename = "config.sqlite3"
+            name, ok = QInputDialog.getText(self, "Načíst uložený profil", "Název uloženého profilu (prázdné pro import souboru):")
+            if not ok:
+                return
+            if name:
+                try:
+                    self.profile = Store(self.workspace.root / filename, self.workspace.auxiliary_key(filename)).load_profile(name)
+                    self.show_profile()
+                    self.check()
+                except Exception:
+                    QMessageBox.warning(self, "Profil", "Uložený profil nelze načíst.")
+                return
         path, _ = QFileDialog.getOpenFileName(self, "Načíst profil", "", "JSON (*.json)")
         if not path:
             return

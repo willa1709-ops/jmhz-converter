@@ -64,15 +64,42 @@ class Analysis:
 
 
 class OrganizationWorkspace:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, *, storage_keys=None, export_root=None):
+        self.storage_keys = storage_keys
+        self.export_root = export_root
+        if storage_keys is None and (root / "encrypted-v1").exists():
+            raise ValueError("Tento prostor používá šifrovanou generaci. Otevřete jej přes chráněné úložiště.")
         self.root = root.resolve()
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.registry = self.root / "registry.sqlite3"
         if self.registry.is_symlink():
             raise ValueError("Registr nesmí být symlink.")
-        with database(self.registry) as db:
+        with self.connect_registry() as db:
             db.execute("CREATE TABLE IF NOT EXISTS organizations (id TEXT PRIMARY KEY, name TEXT NOT NULL, ico TEXT NOT NULL, variable_symbol TEXT NOT NULL, identifiers TEXT NOT NULL, UNIQUE(ico,variable_symbol))")
             db.execute("CREATE TABLE IF NOT EXISTS profiles (scope TEXT PRIMARY KEY, definition TEXT NOT NULL)")
+
+    @property
+    def encrypted(self):
+        return self.storage_keys is not None
+
+    def connect_registry(self):
+        if not self.encrypted and (self.root / "encrypted-v1").exists():
+            raise ValueError("Původní prostor byl převeden. Použijte šifrovanou generaci.")
+        key = self.storage_keys.derive(b"registry") if self.encrypted else None
+        return database(self.registry, key)
+
+    def auxiliary_key(self, filename):
+        return self.storage_keys.derive(b"auxiliary/" + filename.encode("ascii")) if self.encrypted else None
+
+    def organization_key(self, organization_id):
+        return self.storage_keys.derive(b"organization/" + organization_id.encode("ascii")) if self.encrypted else None
+
+    def export_file(self, name, content):
+        from app.core.private_files import export_private
+
+        if not self.encrypted or self.export_root is None or Path(name).name != name or name in {"", ".", ".."}:
+            raise ValueError("Chybí schválený prostor pro externí export.")
+        return export_private(self.export_root, name, content)
 
     def register(self, name, ico, variable_symbol, identifiers=None):
         if not isinstance(name, str) or not name.strip() or len(name) > 200:
@@ -87,21 +114,21 @@ class OrganizationWorkspace:
             raise ValueError("Nepodporovaná doplňující metadata organizace.")
         org = Organization(str(uuid4()), name.strip(), ico, variable_symbol, dict(identifiers))
         try:
-            with database(self.registry) as db:
+            with self.connect_registry() as db:
                 db.execute("INSERT INTO organizations VALUES (?,?,?,?,?)", (org.id, org.name, ico, variable_symbol, dumps(identifiers)))
         except sqlite3.IntegrityError:
             raise ValueError("Organizace s tímto IČO a VS již existuje.") from None
         return org
 
     def organizations(self):
-        with database(self.registry) as db:
+        with self.connect_registry() as db:
             rows = db.execute("SELECT * FROM organizations ORDER BY name,id").fetchall()
         return tuple(Organization(r["id"], r["name"], r["ico"], r["variable_symbol"], strict_json(r["identifiers"])) for r in rows)
 
     def organization(self, organization_id):
         if not isinstance(organization_id, str) or str(UUID(organization_id)) != organization_id:
             raise ValueError("Neplatná interní identita organizace.")
-        with database(self.registry) as db:
+        with self.connect_registry() as db:
             row = db.execute("SELECT * FROM organizations WHERE id=?", (organization_id,)).fetchone()
         if row is None:
             raise ValueError("Organizace není registrovaná.")
@@ -124,7 +151,10 @@ class OrganizationWorkspace:
         path = self.organization_directory(organization_id) / "workspace.sqlite3"
         if path.is_symlink():
             raise ValueError("Databáze nesmí být symlink.")
-        with database(path) as db:
+        if self.encrypted:
+            from app.core.private_files import local_path
+            local_path(path)
+        with database(path, self.organization_key(organization_id)) as db:
             db.execute("CREATE TABLE IF NOT EXISTS owner (organization_id TEXT PRIMARY KEY)")
             owners = [r[0] for r in db.execute("SELECT organization_id FROM owner")]
             if owners and owners != [organization_id]:
@@ -161,17 +191,17 @@ class OrganizationWorkspace:
         else:
             profile = load_numbered_profile(dumps(profile))
             definition = {"kind": "local_working_profile", "sha256": hashlib.sha256(dumps(profile).encode("utf-8")).hexdigest(), "profile": profile}
-        with database(self.registry) as db:
+        with self.connect_registry() as db:
             db.execute("INSERT OR REPLACE INTO profiles VALUES (?,?)", (scope, dumps(definition)))
 
     def clear_profile_override(self, organization_id):
         self.organization(organization_id)
-        with database(self.registry) as db:
+        with self.connect_registry() as db:
             db.execute("DELETE FROM profiles WHERE scope=?", (organization_id,))
 
     def profile(self, organization_id):
         self.organization(organization_id)
-        with database(self.registry) as db:
+        with self.connect_registry() as db:
             row = db.execute("SELECT definition FROM profiles WHERE scope=?", (organization_id,)).fetchone()
             if row is None:
                 row = db.execute("SELECT definition FROM profiles WHERE scope='shared'").fetchone()
@@ -479,10 +509,14 @@ class OrganizationWorkspace:
             raise ValueError("Pracovní XML není dostupné nebo nesouhlasí jeho hash.")
         return row[0]
 
-    def write_draft(self, organization_id, import_id, draft_id):
+    def write_draft(self, organization_id, import_id, draft_id, *, export=False):
         from app.core.private_files import write_private
 
         content = self.draft_bytes(organization_id, import_id, draft_id)
+        if self.encrypted:
+            if not export:
+                raise ValueError("Pracovní XML je uloženo v databázi. Pro novou kopii použijte výslovný externí export.")
+            return self.export_file(draft_id + ".draft.xml", content)
         target = self.organization_directory(organization_id) / "drafts"
         if target.is_symlink():
             raise ValueError("Adresář pracovního XML nesmí být symlink.")

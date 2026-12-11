@@ -1,12 +1,8 @@
-"""Explicit UNENCRYPTED organization backups. Streaming SQLite/ZIP, no overwrite.
-
-The independently supplied archive hash establishes integrity, not encryption,
-publisher identity or protection against an administrator controlling both copies.
-"""
+"""Organization archives, encrypted portable envelopes for secured workspaces."""
 from contextlib import contextmanager
 from dataclasses import asdict
 import hashlib
-import json
+from io import BytesIO
 from pathlib import Path
 import re
 import shutil
@@ -24,6 +20,7 @@ from app.core.submission_plans import ensure_ledger
 
 MAX_BYTES = 512 * 1024 * 1024
 CHUNK_SIZE = 1024 * 1024
+SQLITE_HEADER = b"SQLite format 3\x00"
 
 
 def digest(path):
@@ -34,7 +31,15 @@ def digest(path):
     return result.hexdigest()
 
 
-def create_backup(workspace, organization_id, destination):
+def create_backup(workspace, organization_id, destination, *, passphrase=None):
+    if workspace.encrypted != (passphrase is not None):
+        raise ValueError("Chráněná záloha vyžaduje samostatné obnovovací heslo.")
+    snapshot_key, header, keys, limit = None, None, None, MAX_BYTES
+    if workspace.encrypted:
+        from app.core.storage_crypto import BACKUP_MAGIC, MAX_PORTABLE, create_portable
+        header, keys = create_portable(passphrase, BACKUP_MAGIC)
+        snapshot_key = keys.derive(b"backup database")
+        limit = MAX_PORTABLE
     org = workspace.organization(organization_id)
     destination = Path(destination)
     if destination.exists():
@@ -42,7 +47,7 @@ def create_backup(workspace, organization_id, destination):
     with tempfile.TemporaryDirectory(dir=str(workspace.organization_directory(org.id)), prefix=".backup-") as temporary:
         root = Path(temporary)
         snapshot = root / "workspace.sqlite3"
-        with database(workspace.registry) as db:
+        with workspace.connect_registry() as db:
             ensure_ledger(db)
             # Keep newer registry plans from referencing drafts outside this SQLite snapshot.
             db.execute("BEGIN IMMEDIATE")
@@ -50,12 +55,12 @@ def create_backup(workspace, organization_id, destination):
             if row is None:
                 row = db.execute("SELECT definition FROM profiles WHERE scope='shared'").fetchone()
             current = strict_json(row[0]) if row else None
-            with workspace._data(org.id) as source, database(snapshot) as target:
+            with workspace._data(org.id) as source, database(snapshot, snapshot_key) as target:
                 source.backup(target)
             plans = [dict(r) for r in db.execute("SELECT * FROM submission_plans WHERE organization_id=?", (org.id,))]
             claims = [dict(r) for r in db.execute("SELECT * FROM guid_claims WHERE organization_id=?", (org.id,))]
-        with database(snapshot) as db:
-            _verify_snapshot(db, org.id)
+        with database(snapshot, snapshot_key) as db:
+            _verify_snapshot(db, org.id, encrypted=workspace.encrypted)
             definitions = [strict_json(r[0]) for r in db.execute("SELECT definition FROM imports")]
         if current:
             definitions.append(current)
@@ -76,35 +81,48 @@ def create_backup(workspace, organization_id, destination):
                     raise ValueError("Stejná verze definic má různý obsah.")
                 files[archive_name] = path
             packages[key] = {"old_directory": key[0], "pin": key[1], "prefix": prefix}
+        encryption = "aes256gcm-sqlcipher" if workspace.encrypted else "none"
         metadata = {"organization": asdict(org), "current_definition": current, "packages": list(packages.values()),
-                    "submission_plans": plans, "guid_claims": claims, "encryption": "none"}
-        meta = root / "metadata.json"
-        write_private(meta, dumps(metadata).encode("utf-8"))
-        files["metadata.json"] = meta
-        if len(files) > 4000 or sum(p.stat().st_size for p in files.values()) > MAX_BYTES:
+                    "submission_plans": plans, "guid_claims": claims, "encryption": encryption}
+        meta = dumps(metadata).encode("utf-8")
+        if len(meta) > 2 * 1024 * 1024 or len(files) > 3999 or sum(p.stat().st_size for p in files.values()) + len(meta) > limit:
             raise ValueError("Záloha překračuje podporovaný rozsah.")
-        manifest = {"format_version": 1, "encryption": "none", "files": {n: digest(p) for n, p in files.items()}}
-        created = False
-        try:
-            with open_private(destination) as stream:
-                created = True
-                with ZipFile(stream, "w", compression=ZIP_DEFLATED) as archive:
-                    archive.writestr("manifest.json", dumps(manifest).encode("utf-8"))
-                    for name, path in files.items():
-                        archive.write(str(path), name)
-            if destination.stat().st_size > MAX_BYTES:
-                raise ValueError("Záloha překračuje limit velikosti.")
-        except Exception:
-            if created:
+        hashes = {name: digest(path) for name, path in files.items()}
+        hashes["metadata.json"] = hashlib.sha256(meta).hexdigest()
+        manifest = {"format_version": 1, "encryption": encryption, "files": hashes}
+        if workspace.encrypted:
+            from app.core.storage_crypto import seal_portable
+
+            with BytesIO() as buffer:
+                _write_zip(buffer, manifest, meta, files)
+                write_private(destination, seal_portable(header, keys, buffer.getvalue()), durable=True)
+        else:
+            stream = open_private(destination)
+            try:
+                with stream:
+                    _write_zip(stream, manifest, meta, files)
+                if destination.stat().st_size > limit:
+                    raise ValueError("Záloha překračuje limit velikosti.")
+            except Exception:
                 destination.unlink()
-            raise
-    return {"sha256": digest(destination), "encryption": "none", "organization_id": org.id}
+                raise
+    return {"sha256": digest(destination), "encryption": encryption, "organization_id": org.id}
 
 
-def restore_backup(workspace, archive_path, approved_sha256):
+def _write_zip(stream, manifest, meta, files):
+    with ZipFile(stream, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("manifest.json", dumps(manifest).encode("utf-8"))
+        archive.writestr("metadata.json", meta)
+        for name, path in files.items():
+            archive.write(str(path), name)
+
+
+def restore_backup(workspace, archive_path, approved_sha256, *, passphrase=None):
+    if workspace.encrypted != (passphrase is not None):
+        raise ValueError("Pro toto úložiště zvolte odpovídající formát zálohy a případné heslo.")
     created_packages = []
     try:
-        return _restore_backup(workspace, archive_path, approved_sha256, created_packages)
+        return _restore_backup(workspace, archive_path, approved_sha256, created_packages, passphrase)
     except Exception:
         # Only remove directories installed by this attempt; existing definitions stay.
         for path in reversed(created_packages):
@@ -112,7 +130,9 @@ def restore_backup(workspace, archive_path, approved_sha256):
         raise
 
 
-def _verify_snapshot(db, organization_id):
+def _verify_snapshot(db, organization_id, *, encrypted=False):
+    if encrypted and db.execute("PRAGMA cipher_integrity_check").fetchone() is not None:
+        raise ValueError("Integrita šifrovaných stránek nesouhlasí.")
     db.execute("PRAGMA trusted_schema=OFF")
     if (db.execute("PRAGMA integrity_check").fetchone()[0] != "ok" or
             [r[0] for r in db.execute("SELECT organization_id FROM owner")] != [organization_id] or
@@ -148,15 +168,35 @@ def _verified_archive(path, temporary, approved_sha256):
             yield archive
 
 
-def _restore_backup(workspace, archive_path, approved_sha256, created_packages):
+@contextmanager
+def _open_archive(path, temporary, approved_sha256, passphrase):
+    if passphrase is None:
+        with _verified_archive(path, temporary, approved_sha256) as archive:
+            yield archive, None, MAX_BYTES
+        return
+    from app.core.storage_crypto import BACKUP_MAGIC, MAX_PORTABLE, open_portable
+
+    with path.open("rb") as stream:
+        content = stream.read(MAX_PORTABLE + 256)
+    if len(content) >= MAX_PORTABLE + 256 or hashlib.sha256(content).hexdigest() != approved_sha256:
+        raise ValueError("Záloha nesouhlasí s nezávisle uloženým hashem nebo překračuje limit.")
+    decoded, keys = open_portable(content, passphrase, BACKUP_MAGIC)
+    del content
+    with BytesIO(decoded) as source, ZipFile(source) as archive:
+        del decoded
+        yield archive, keys.derive(b"backup database"), MAX_PORTABLE
+
+
+def _restore_backup(workspace, archive_path, approved_sha256, created_packages, passphrase):
     archive_path = Path(archive_path)
     if not isinstance(approved_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", approved_sha256):
         raise ValueError("Záloha nesouhlasí s nezávisle uloženým hashem.")
     with tempfile.TemporaryDirectory(dir=str(workspace.root), prefix=".restore-") as temporary:
         root = Path(temporary)
-        with _verified_archive(archive_path, root, approved_sha256) as archive:
+        with _open_archive(archive_path, root, approved_sha256, passphrase) as (archive, snapshot_key, limit):
+            encryption = "aes256gcm-sqlcipher" if snapshot_key else "none"
             infos = archive.infolist()
-            if len(infos) > 4001 or sum(i.file_size for i in infos) > MAX_BYTES:
+            if len(infos) > 4001 or sum(i.file_size for i in infos) > limit:
                 raise ValueError("Nadlimitní záloha.")
             seen = set()
             for info in infos:
@@ -169,7 +209,7 @@ def _restore_backup(workspace, archive_path, approved_sha256, created_packages):
             if archive.getinfo("manifest.json").file_size > 1024 * 1024 or archive.getinfo("metadata.json").file_size > 2 * 1024 * 1024:
                 raise ValueError("Nadlimitní metadata.")
             manifest = strict_json(archive.read("manifest.json").decode("utf-8"))
-            if manifest.get("format_version") != 1 or manifest.get("encryption") != "none" or not isinstance(manifest.get("files"), dict):
+            if manifest.get("format_version") != 1 or manifest.get("encryption") != encryption or not isinstance(manifest.get("files"), dict):
                 raise ValueError("Neznámý formát zálohy.")
             if set(manifest["files"]) | {"manifest.json"} != {i.filename for i in infos}:
                 raise ValueError("Neúplná nebo pozměněná záloha.")
@@ -177,13 +217,29 @@ def _restore_backup(workspace, archive_path, approved_sha256, created_packages):
                 safe_relative(name)
                 if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
                     raise ValueError("Neplatný hash souboru.")
+                if name == "metadata.json":
+                    meta_bytes = archive.read(name)
+                    if hashlib.sha256(meta_bytes).hexdigest() != expected:
+                        raise ValueError("Poškozená metadata zálohy.")
+                    continue
+                if name != "database/workspace.sqlite3" and not name.startswith("definitions/"):
+                    raise ValueError("Neočekávaná položka zálohy.")
                 target = root / name
                 target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-                with archive.open(name) as source, open_private(target) as output:
-                    shutil.copyfileobj(source, output, CHUNK_SIZE)
+                with archive.open(name) as source:
+                    head = source.read(len(SQLITE_HEADER))
+                    if snapshot_key and name == "database/workspace.sqlite3" and head == SQLITE_HEADER:
+                        raise ValueError("Chráněná záloha obsahuje nešifrovanou databázi.")
+                    with open_private(target) as output:
+                        output.write(head)
+                        shutil.copyfileobj(source, output, CHUNK_SIZE)
                 if digest(target) != expected:
                     raise ValueError("Poškozený obsah zálohy.")
-        meta = strict_json((root / "metadata.json").read_text(encoding="utf-8"))
+        if "metadata.json" not in manifest["files"] or "database/workspace.sqlite3" not in manifest["files"]:
+                raise ValueError("Záloha nemá povinné položky.")
+        meta = strict_json(meta_bytes.decode("utf-8"))
+        if meta["encryption"] != encryption:
+            raise ValueError("Nesouhlasí typ zálohy.")
         org = meta["organization"]
         identity = org["id"]
         if (str(UUID(identity)) != identity or not isinstance(org["name"], str) or not org["name"].strip()
@@ -224,8 +280,8 @@ def _restore_backup(workspace, archive_path, approved_sha256, created_packages):
             return definition
 
         snapshot = root / "database/workspace.sqlite3"
-        with database(snapshot) as db:
-            _verify_snapshot(db, identity)
+        with database(snapshot, snapshot_key) as db:
+            _verify_snapshot(db, identity, encrypted=workspace.encrypted)
             plan_ids = {p["id"] for p in meta["submission_plans"]}
             for plan in meta["submission_plans"]:
                 if (plan["organization_id"] != identity or plan["base_id"] is not None and plan["base_id"] not in plan_ids
@@ -235,10 +291,16 @@ def _restore_backup(workspace, archive_path, approved_sha256, created_packages):
                 db.execute("UPDATE imports SET definition=? WHERE id=?", (dumps(relocate(strict_json(row["definition"]))), row["id"]))
             db.execute("CREATE TABLE IF NOT EXISTS restore_events (created_at TEXT, archive_sha256 TEXT, event TEXT)")
             db.execute("INSERT INTO restore_events VALUES (?,?,?)", (now(), approved_sha256, "definition_locations_relocated_content_unchanged"))
+        if workspace.encrypted:
+            from app.core.cipher_database import export_database
+
+            destination_snapshot = root / "rekeyed.sqlite3"
+            export_database(snapshot, snapshot_key, destination_snapshot, workspace.organization_key(identity))
+            snapshot = destination_snapshot
         current = relocate(meta["current_definition"])
         created = False
         try:
-            with database(workspace.registry) as db:
+            with workspace.connect_registry() as db:
                 ensure_ledger(db)
                 db.commit()
                 db.execute("BEGIN IMMEDIATE")

@@ -1,6 +1,7 @@
 """Bundled synthetic acceptance, never reads the user's default workspace."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import platform
 import shutil
@@ -223,6 +224,37 @@ def self_test():
         require(receipt_detail(restored, org.id, repeated.id, completeness_id) == receipt_detail(workspace, org.id, repeated.id, completeness_id))
         require(next(c for c in cases(restored, org.id, imported.period) if c["id"] == finding["id"])["state"] == "closed_by_review")
         passed("unencrypted_organization_backup_restore")
+        if os.name == "nt" and QT_API == "PySide6":
+            import cryptography
+            from app.core.encrypted_workspace import initialize_workspace, open_workspace
+            from app.platforms.native_versions import native_versions
+            from secrets import token_urlsafe
+
+            secret = token_urlsafe(24)
+            expected_xml = workspace.draft_bytes(org.id, repeated.id, repeated_draft)
+            expected_receipt = receipt_detail(workspace, org.id, repeated.id, completeness_id)
+            protected = initialize_workspace(workspace.root, temporary / "exports", temporary / "source.jmhzkey", secret)
+            reopened = open_workspace(workspace.root)
+            with reopened.connect_registry() as db:
+                report["versions"].update(native_versions(db))
+            report["versions"]["cryptography"] = cryptography.__version__
+            require(reopened.get_import(org.id, repeated.id).source == repeated.source)
+            require(reopened.draft_bytes(org.id, repeated.id, repeated_draft) == expected_xml)
+            secured_archive = temporary / "source.jmhzbak"
+            encrypted = create_backup(protected, org.id, secured_archive, passphrase=secret)
+            (protected.root / "local-key.dpapi").unlink()
+            from app.core.storage_crypto import StorageError
+            try:
+                open_workspace(workspace.root)
+            except StorageError:
+                passed("original_dpapi_binding_unavailable")
+            else:
+                require(False)
+            recipient = initialize_workspace(temporary / "new-station", None, temporary / "target.jmhzkey", token_urlsafe(24))
+            restore_backup(recipient, secured_archive, encrypted["sha256"], passphrase=secret)
+            require(receipt_detail(recipient, org.id, repeated.id, completeness_id) == expected_receipt)
+            require(next(c for c in cases(recipient, org.id, imported.period) if c["id"] == finding["id"])["state"] == "closed_by_review")
+            passed("sqlcipher_dpapi_migration_and_portable_encrypted_backup")
         # GUI gets its own clean seed so the deliberate invalid import does not mask it.
         gui_workspace, gui_entries = seed_workspace(temporary / "gui")
         exercise_gui(gui_workspace, gui_entries)

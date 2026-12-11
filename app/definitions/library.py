@@ -119,10 +119,11 @@ class StoredDefinition:
 class DefinitionLibrary:
     """SQLite transakce ukládá neměnný XSD blob společně s metadaty a přehledem."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, key=None):
         path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
-        with database(path) as db:
+        self.key = key
+        with database(path, self.key) as db:
             db.execute("""CREATE TABLE IF NOT EXISTS definition_library (
                 id INTEGER PRIMARY KEY, sha256 TEXT NOT NULL, version TEXT NOT NULL,
                 source_url TEXT NOT NULL, metadata TEXT NOT NULL, snapshot TEXT NOT NULL,
@@ -156,7 +157,7 @@ class DefinitionLibrary:
                             effective_from, effective_until, hashlib.sha256(content).hexdigest(),
                             technical_status=technical, kind=kind)
         snapshot["document_suffix"] = path.suffix.lower()
-        with database(self.path) as db:
+        with database(self.path, self.key) as db:
             # Reimport preserves the original acquisition timestamp and metadata.
             db.execute("INSERT OR IGNORE INTO definition_library (sha256,version,source_url,metadata,snapshot,content) VALUES (?,?,?,?,?,?)",
                        (artifact.sha256, artifact.version, source_url, json.dumps(artifact.as_dict()), json.dumps(snapshot), content))
@@ -167,7 +168,7 @@ class DefinitionLibrary:
             return found[0]
 
     def list_definitions(self) -> list[StoredDefinition]:
-        with database(self.path) as db:
+        with database(self.path, self.key) as db:
             rows = db.execute("SELECT id, metadata, snapshot FROM definition_library ORDER BY id").fetchall()
         return [StoredDefinition(id_, Artifact(**json.loads(metadata)), json.loads(snapshot)) for id_, metadata, snapshot in rows]
 
@@ -186,7 +187,7 @@ class DefinitionLibrary:
         return len(records)
 
     def get(self, id_: int) -> StoredDefinition:
-        with database(self.path) as db:
+        with database(self.path, self.key) as db:
             row = db.execute("SELECT metadata,snapshot,content FROM definition_library WHERE id=?", (id_,)).fetchone()
         if row is None:
             raise ValueError("Definice neexistuje.")

@@ -50,7 +50,7 @@ def audit_binaries(directory, legacy):
             continue
         relative = path.relative_to(directory).as_posix()
         if path.suffix.lower() in {".sqlite", ".sqlite3", ".db", ".pdf", ".xlsx"}:
-            raise ValueError("A user database/document was collected into the distribution.")
+            raise ValueError("A user database/document was collected into the distribution: " + relative)
         if legacy and any(token in relative.casefold() for token in ("pyside6", "shiboken6", "qt6")):
             raise ValueError("A modern Qt library was collected into the legacy distribution.")
         if legacy and path.name.lower() in {"qt5bluetooth.dll", "vccorlib140.dll", "qtaudio_wasapi.dll", "qtposition_winrt.dll"}:
@@ -85,3 +85,10 @@ def audit_binaries(directory, legacy):
     if not records:
         raise ValueError("No Windows PE binaries found; no EXE build is claimed.")
     return {"status": "static_checks_passed_not_a_runtime_guarantee", "binaries": records}
+
+
+def audit_sqlcipher_linkage(audit):
+    binding, = [record for record in audit["binaries"] if "/sqlcipher3/_sqlite3." in record["file"].lower()]
+    imports = binding["imports"] + binding["delay_imports_review_required"]
+    if any("libcrypto" in library.lower() or "libssl" in library.lower() for library in imports):
+        raise ValueError("SQLCipher unexpectedly depends on a dynamically loaded OpenSSL library.")

@@ -406,11 +406,16 @@ def receipt_detail(workspace, organization_id, import_id, receipt_id):
     return {"context": strict_json(row["context"]), "report": strict_json(row["report"]), "sha256": row["sha256"]}
 
 
-def save_original(workspace, organization_id, import_id, receipt_id, path):
+def save_original(workspace, organization_id, import_id, receipt_id, path=None):
     from app.core.private_files import write_private
 
-    content = _receipt_row(workspace, organization_id, import_id, receipt_id)["content"]
+    row = _receipt_row(workspace, organization_id, import_id, receipt_id)
+    if workspace.encrypted:
+        if path is not None:
+            raise ReceiptError("Čitelnou kopii uložte výhradně do chráněné složky aplikace.")
+        suffix = ".pdf" if row["kind"] == "pdf_attachment" else ".xml"
+        return workspace.export_file("protokol-" + receipt_id + suffix, row["content"])
     try:
-        write_private(Path(path), content)
+        write_private(Path(path), row["content"])
     except OSError:
         raise ReceiptError("Originál nelze uložit. Použijte nový soubor v chráněném umístění; existující soubor se nepřepisuje.") from None

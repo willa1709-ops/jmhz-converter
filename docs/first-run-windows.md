@@ -1,8 +1,9 @@
 # První spuštění testovacího JMHZ Converteru
 
 Tato verze vytváří **pouze pracovní XML**. Finální podání je blokované.
-Databáze, pracovní XML a zálohy **nejsou šifrované**. Pro celou přejímku použijte
-výhradně přiložená syntetická data, žádný skutečný mzdový export.
+Syntetická ukázka má původní nešifrovaný formát. Běžné spuštění moderního EXE
+otevře chráněné úložiště nebo nabídne jeho výslovnou inicializaci a migraci.
+Používejte výhradně přiložená syntetická data. [Postup pro šifrované úložiště](encrypted-storage.md)
 Windows 7 je nepodporovaný systém se zvláštním bezpečnostním rizikem;
 aplikace jeho ochranu ani aktualizace nenahrazuje.
 
@@ -74,7 +75,8 @@ V ukázce můžete archiv znovu obnovit až do jiné nové ukázky/běžného pr
 úložiště, kde tatáž organizace zatím není. Záloha obsahuje syntetická data,
 historii a potřebné starší definice. Neupravujte ručně lokální SQLite soubory.
 
-Běžné spuštění samotného EXE otevře prázdný registr v uživatelských AppData.
+Běžné spuštění moderního EXE v uživatelských AppData používá šifrovanou
+generaci. V návodu k syntetické ukázce se nadále používá původní demo formát.
 K registraci/měsíčnímu importu používejte nadále jen syntetickou sadu; skutečný
 mzdový systém, jeho DB a výpočetní jádro se touto přejímkou nemění.
 

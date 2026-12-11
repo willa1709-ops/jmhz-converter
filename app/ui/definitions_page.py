@@ -14,9 +14,10 @@ from app.definitions.library import DefinitionLibrary
 
 
 class DefinitionsPage(QWidget):
-    def __init__(self, database_path: Path | None = None):
+    def __init__(self, database_path: Path | None = None, *, database_key=None):
         super().__init__()
         self.database_path = database_path
+        self.database_key = database_key
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("Ruční import XSD, XLSX, ZIP, číselníků a metodiky – původ a účinnost zadává uživatel.\n"
                                 "Import neověřuje oficiální původ ani úplnost metodiky. XML export zůstává zablokovaný."))
@@ -81,7 +82,7 @@ class DefinitionsPage(QWidget):
         return directory / "definitions.sqlite3"
 
     def library(self) -> DefinitionLibrary:
-        return DefinitionLibrary(self.path())
+        return DefinitionLibrary(self.path(), self.database_key)
 
     def refresh(self) -> None:
         entries = self.library().list_definitions()

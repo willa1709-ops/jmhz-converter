@@ -40,6 +40,7 @@ vyžadují doložený přezkum. Žádné smyšlené elementy JMHZ nejsou impleme
 - [Technický, bezpečnostní a funkční audit k 10. prosinci 2026](docs/audit-2026-12-10.md)
 - [Předprodukční audit PR #14 a podmínky vydání](docs/preproduction-pr14.md)
 - [Přejímka testovacího balíčku na čisté stanici Windows 11](docs/windows11-preproduction-acceptance.md)
+- [Šifrované úložiště Windows 11, migrace a obnova](docs/encrypted-storage.md)
 
 ## Spuštění
 
@@ -89,7 +90,7 @@ Scénář `jinyPrijem` běžné zaměstnance nenahrazuje. Finální export je bl
 Volba Celý měsíční paket přidává skutečné souhrny zaměstnavatele a PVPOJ,
 výslovně doložené součtové rovnice a jejich kontrolu. Výchozí CSV je Windows-1250
 s `;` podle potvrzeného Pascal/DOS zdroje. Databáze ani výpočetní jádro mzdového
-systému se nemění. Pracovní návaznosti oprav a nešifrovaná záloha/obnova jsou
+systému se nemění. Pracovní návaznosti oprav a záloha/obnova jsou
 oddělené od skutečného podání a jeho přijetí.
 
 Původní nástroje lze otevřít nad vybraným importem; jejich pracovní postup zůstává:
@@ -146,7 +147,10 @@ P1 a P2 nejsou implementovány. Podrobný postup a otevřené otázky jsou v ana
 
 Aplikace neprovádí síťové požadavky, neodesílá data a neobsahuje telemetrii.
 Nový organizační workflow po explicitním importu ukládá mzdové řádky, kontroly
-a pracovní XML do samostatných lokálních databází organizací. Nejsou šifrované.
+a pracovní XML do samostatných lokálních databází organizací. Běžné spuštění
+moderní aplikace ve Windows používá šifrované úložiště s DPAPI a přenosnými
+šifrovanými zálohami. Syntetická ukázka a starší pracovní režimy mají původní
+formát. Produkční používání zůstává NO-GO. [Postup a podmínky](docs/encrypted-storage.md)
 Starý samostatný analyzátor zůstává v paměti; jeho volitelná evidence revizí
 ukládá jen metadata zakázek a hash definic. Výpisy parserů s možným osobním
 obsahem se nezobrazují do logů. Výslovně uložené pracovní XML obsahuje osobní

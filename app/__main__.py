@@ -1,6 +1,7 @@
 def main(argv=None) -> int:
     import argparse
     import json
+    import os
     from pathlib import Path
     parser = argparse.ArgumentParser(description="JMHZ Converter – pouze pracovní XML; finální export blokovaný.")
     mode = parser.add_mutually_exclusive_group()
@@ -46,6 +47,12 @@ def main(argv=None) -> int:
         window.period.setText(entries[0][0]["period"])
         window.organization_id = entries[0][1].id
         window.refresh()
+    elif os.name == "nt" and QT_API == "PySide6":
+        from app.ui.storage_setup import windows_workspace
+        workspace = windows_workspace()
+        if workspace is None:
+            return 2
+        window = OrganizationsWindow(workspace=workspace)
     else:
         window = OrganizationsWindow()
     window.show()

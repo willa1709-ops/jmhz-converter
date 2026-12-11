@@ -9,10 +9,22 @@
       "sha256": "f3a22400bce1b0c701683820ac4f3b159cd301acab067c51c653e06961600597"
     },
     {
+      "filename": "cffi-2.1.1-cp312-cp312-win_amd64.whl",
+      "name": "cffi",
+      "version": "2.1.1",
+      "sha256": "f53e442b08449d42821fa4a4fba000095af9f62742a500f978a9f557ec44339a"
+    },
+    {
       "filename": "colorama-0.4.6-py2.py3-none-any.whl",
       "name": "colorama",
       "version": "0.4.6",
       "sha256": "4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6"
+    },
+    {
+      "filename": "cryptography-51.0.1-cp311-abi3-win_amd64.whl",
+      "name": "cryptography",
+      "version": "51.0.1",
+      "sha256": "4cff43c6fde29acf0466adca952a9be5832e08fc4486d2e2bc500578b15c4854"
     },
     {
       "filename": "et_xmlfile-2.0.0-py3-none-any.whl",
@@ -63,6 +75,12 @@
       "sha256": "7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec"
     },
     {
+      "filename": "pycparser-3.12-py3-none-any.whl",
+      "name": "pycparser",
+      "version": "3.12",
+      "sha256": "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e"
+    },
+    {
       "filename": "pygments-2.21.0-py3-none-any.whl",
       "name": "Pygments",
       "version": "2.21.0",
@@ -109,6 +127,12 @@
       "name": "shiboken6",
       "version": "6.12.0",
       "sha256": "a1906cb8116869178c64b6bab52623bbc8b4ceed7b30bfc3c9aa0f6e67f6438e"
+    },
+    {
+      "filename": "sqlcipher3-0.6.5-cp312-cp312-win_amd64.whl",
+      "name": "sqlcipher3",
+      "version": "0.6.5",
+      "sha256": "51a0aa43147bdc8b7d429564bfdf8efaebc3a616b221f704dfd507645767490d"
     }
   ]
 }

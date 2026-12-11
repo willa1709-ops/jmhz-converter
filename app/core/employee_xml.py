@@ -331,7 +331,13 @@ def main():
     parser.add_argument("--write-draft", action="store_true")
     args = parser.parse_args()
     try:
-        workspace = OrganizationWorkspace(args.workspace)
+        if (args.workspace / "encrypted-v1").exists():
+            from app.core.encrypted_workspace import open_workspace
+            workspace = open_workspace(args.workspace)
+            if args.write_draft:
+                raise ValueError("Použijte výslovný export v chráněném rozhraní aplikace.")
+        else:
+            workspace = OrganizationWorkspace(args.workspace)
         imported = workspace.get_import(args.organization, args.import_id)
         if args.employee_profile:
             profile = strict_json(args.employee_profile.read_text(encoding="utf-8"))

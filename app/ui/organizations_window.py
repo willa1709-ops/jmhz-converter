@@ -17,7 +17,7 @@ from app.core.resources import default_official_root
 
 
 class OrganizationsWindow(QMainWindow):
-    def __init__(self, root=None):
+    def __init__(self, root=None, *, workspace=None):
         super().__init__()
         self.setWindowTitle("JMHZ Converter – organizace a měsíční importy")
         self.resize(1000, 720)
@@ -27,7 +27,7 @@ class OrganizationsWindow(QMainWindow):
             self.resize(min(1000, max(320, available.width() - 40)),
                         min(720, max(240, available.height() - 80)))
         root = root or Path(QStandardPaths.writableLocation(enum(QStandardPaths, "StandardLocation", "AppDataLocation"))) / "workspace"
-        self.workspace = OrganizationWorkspace(Path(root))
+        self.workspace = workspace if workspace is not None else OrganizationWorkspace(Path(root))
         self.organization_id = self.imported = self.analysis = self.draft_id = None
         self.tools = None
         central = QWidget()
@@ -36,9 +36,11 @@ class OrganizationsWindow(QMainWindow):
         self.scroll.setWidget(central)
         self.setCentralWidget(self.scroll)
         layout = QVBoxLayout(central)
+        storage_note = ("Databáze a zálohy jsou šifrované. Produkční používání: NO-GO." if self.workspace.encrypted
+                        else "Databáze a zálohy NEJSOU ŠIFROVANÉ. K přejímce používejte pouze syntetická data.")
         notice = QLabel("Organizace → měsíc → import → kontrola → pracovní XML. Finální export ZABLOKOVÁN.\n"
                                 "Importy a pracovní XML se ukládají lokálně odděleně pro každou organizaci; obsahují osobní údaje.\n"
-                                "Databáze a zálohy NEJSOU ŠIFROVANÉ. K přejímce používejte pouze syntetická data.\n"
+                                + storage_note + "\n"
                                 "Pracovní XML HPP/DPČ/DPP: běžný formulář s jedním ELDP úsekem; úplnost podání neověřena.")
         notice.setWordWrap(True)
         layout.addWidget(notice)
@@ -63,7 +65,7 @@ class OrganizationsWindow(QMainWindow):
         self.csv_delimiter.addItems([";", "auto", ",", "\t", "|"])
         csv_controls.addWidget(self.csv_encoding, 1, 0)
         csv_controls.addWidget(self.csv_delimiter, 1, 1)
-        self.button(csv_controls, "Nešifrovaná záloha…", self.choose_backup, 2, 0)
+        self.button(csv_controls, "Šifrovaná záloha…" if self.workspace.encrypted else "Nešifrovaná záloha…", self.choose_backup, 2, 0)
         self.button(csv_controls, "Obnovit novou organizaci…", self.choose_restore, 2, 1)
         layout.addLayout(csv_controls)
         self.organizations = QTableWidget()
@@ -138,7 +140,7 @@ class OrganizationsWindow(QMainWindow):
         self.button(revisions, "Zapsat interní verzi", self.record_version)
         layout.addLayout(revisions)
         revisions = self.control_grid()
-        self.button(revisions, "Uložit pracovní XML v organizaci", self.write_draft)
+        self.button(revisions, "Externí kopie pracovního XML…" if self.workspace.encrypted else "Uložit pracovní XML v organizaci", self.write_draft)
         final = QPushButton("Finální export – blokováno")
         final.setEnabled(False)
         revisions.addWidget(final)
@@ -439,12 +441,21 @@ class OrganizationsWindow(QMainWindow):
         if not self.organization_id:
             self.status.setText("Nejprve vyberte organizaci.")
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Nešifrovaná záloha obsahuje citlivá data – zvolte chráněné umístění", "", "ZIP (*.zip)")
+        title, pattern = ("Šifrovaná záloha organizace", "Záloha JMHZ (*.jmhzbak)") if self.workspace.encrypted else (
+            "Nešifrovaná záloha obsahuje citlivá data – zvolte chráněné umístění", "ZIP (*.zip)")
+        path, _ = QFileDialog.getSaveFileName(self, title, "", pattern)
         if path:
             try:
                 from app.core.backups import create_backup
-                result = create_backup(self.workspace, self.organization_id, Path(path))
-                self.status.setText("NEŠIFROVANÁ záloha vytvořena. Hash uložte nezávisle: " + result["sha256"])
+                password = None
+                if self.workspace.encrypted:
+                    from app.ui.storage_setup import ask_passphrase
+                    password = ask_passphrase(self, "Ochrana zálohy", confirm=True)
+                    if password is None:
+                        return
+                result = create_backup(self.workspace, self.organization_id, Path(path), passphrase=password)
+                status = "Šifrovaná záloha" if self.workspace.encrypted else "NEŠIFROVANÁ záloha"
+                self.status.setText(status + " vytvořena. Hash uložte nezávisle: " + result["sha256"])
             except Exception:
                 self.status.setText("Záloha nevytvořena. Ověřte přístup, integritu definic a nový cílový soubor; nic se nepřepisuje.")
 
@@ -455,17 +466,25 @@ class OrganizationsWindow(QMainWindow):
         method(self, title, message)
 
     def choose_restore(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Obnova samostatné organizace – bez přepsání existujících dat", "", "ZIP (*.zip)")
+        pattern = "Záloha JMHZ (*.jmhzbak)" if self.workspace.encrypted else "ZIP (*.zip)"
+        path, _ = QFileDialog.getOpenFileName(self, "Obnova samostatné organizace – bez přepsání existujících dat", "", pattern)
         if not path:
             return
         pin, ok = QInputDialog.getText(self, "Nezávislý hash zálohy", "SHA-256 uložený mimo archiv:")
         if ok:
             try:
                 from app.core.backups import restore_backup
-                org = restore_backup(self.workspace, Path(path), pin.strip())
+                password = None
+                if self.workspace.encrypted:
+                    from app.ui.storage_setup import ask_passphrase
+                    password = ask_passphrase(self, "Odemčení zálohy")
+                    if password is None:
+                        return
+                org = restore_backup(self.workspace, Path(path), pin.strip(), passphrase=password)
                 self.organization_id = org.id
                 self.refresh()
-                self.workflow_message("Obnova dokončena", "Organizace obnovena a zapsána do registru bez přepsání ostatních. Úložiště ani archiv nejsou šifrované.")
+                storage = "Organizace je v šifrovaném úložišti." if self.workspace.encrypted else "Úložiště ani archiv nejsou šifrované."
+                self.workflow_message("Obnova dokončena", "Organizace obnovena bez přepsání ostatních. " + storage)
             except Exception as error:
                 detail = str(error) if isinstance(error, ValueError) else "Archiv nelze přečíst nebo zapsat, má neplatnou strukturu, případně selhal zápis registru."
                 self.workflow_message("Obnova selhala", "Obnova nebyla dokončena. " + detail, True)
@@ -580,8 +599,17 @@ class OrganizationsWindow(QMainWindow):
         try:
             if not self.imported or not self.draft_id or self.imported.period != self.selected_period():
                 raise ValueError("Chybí pracovní XML.")
-            self.workspace.write_draft(self.organization_id, self.imported.id, self.draft_id)
-            self.status.setText("Pracovní XML zapsáno do datového prostoru této organizace. Soubor se nepřepisuje; nejde o finální export.")
+            if self.workspace.encrypted:
+                box = QtWidgets.QMessageBox
+                yes, no = (enum(box, "StandardButton", name) for name in ("Yes", "No"))
+                if box.question(self, "Externí kopie", "Vytvořit čitelnou kopii pracovního XML v chráněné složce tohoto účtu? Produkční použití je blokované.",
+                                yes | no, no) != yes:
+                    return
+            path = self.workspace.write_draft(self.organization_id, self.imported.id, self.draft_id, export=self.workspace.encrypted)
+            if self.workspace.encrypted:
+                self.workflow_message("Externí kopie", "Pracovní XML bylo uloženo do chráněné složky. Přenášejte jej jen do schváleného cíle.\n" + str(path))
+            else:
+                self.status.setText("Pracovní XML zapsáno do datového prostoru této organizace. Soubor se nepřepisuje; nejde o finální export.")
         except Exception:
             self.status.setText("Pracovní XML nelze uložit nebo už existuje. Žádný soubor nebyl přepsán.")
 
@@ -652,7 +680,7 @@ class OrganizationsWindow(QMainWindow):
         # Old tools inspect only the selected snapshot. New imports go through the organization service.
         org = self.workspace.organization(self.organization_id)
         self.tools = MainWindow(on_import=self.import_path, organization_context=(org.variable_symbol, self.imported.period),
-                                xml_scenario_allowed="employment_type" not in self.imported.profile["metadata"])
+                                xml_scenario_allowed="employment_type" not in self.imported.profile["metadata"], workspace=self.workspace)
         self.tools.setWindowTitle(self.context.text() + " – původní nástroje nad vybraným importem")
         self.tools.set_source(self.imported.source)
         self.tools.show()

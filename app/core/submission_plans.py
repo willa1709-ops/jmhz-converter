@@ -27,7 +27,7 @@ def ensure_ledger(db):
 
 def history(workspace, organization_id, period):
     workspace.organization(organization_id)
-    with database(workspace.registry) as db:
+    with workspace.connect_registry() as db:
         ensure_ledger(db)
         rows = db.execute("SELECT id,revision_index,mode,base_id,reason,created_at FROM submission_plans WHERE organization_id=? AND period=? ORDER BY revision_index", (organization_id, period.iso)).fetchall()
     return tuple(dict(r) for r in rows)
@@ -55,7 +55,7 @@ def record_plan(workspace, organization_id, import_id, draft_id, revision_index,
         raise ValueError("Neplatné pořadí nebo výslovný oficiální režim plánu.")
     if (mode == "R" and (base_id is not None or reason != "regular")) or (mode == "O" and (not base_id or reason not in {"employer_initiated", "rejected_component", "summary_or_insurance"})):
         raise ValueError("Doplňte doložený důvod a původní plán; revize sama není důvod opravy.")
-    with database(workspace.registry) as db:
+    with workspace.connect_registry() as db:
         ensure_ledger(db)
         db.commit()
         db.execute("BEGIN IMMEDIATE")

@@ -78,6 +78,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$env:RUNNER_TEMP/jmhz-venv/Scripts/python.exe" packaging/build_windows.py --variant win11-x64 --windows-server-ci --wheelhouse "$env:RUNNER_TEMP/jmhz-wheels" --wheel-manifest packaging/windows11/wheels-candidate.json --approved-sha256 $env:JMHZ_WHEEL_MANIFEST_SHA256 --output "$env:RUNNER_TEMP/jmhz-package"
           exit $LASTEXITCODE
+      - name: Verify isolation from a second Windows account
+        shell: pwsh
+        run: |
+          & ./packaging/windows11/verify-storage-accounts.ps1 -Python "$env:RUNNER_TEMP/jmhz-venv/Scripts/python.exe"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jmhz-windows-x64-ci

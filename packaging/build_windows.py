@@ -106,6 +106,8 @@ def build(args):
         smoke = json.loads(frozen_report.read_text(encoding="utf-8"))
         if smoke.get("status") != "passed" or smoke.get("frozen") is not True or smoke.get("qt_binding") != ("PySide2" if legacy else "PySide6"):
             raise ValueError("Copied EXE synthetic acceptance failed.")
+        if not legacy and "sqlcipher_dpapi_migration_and_portable_encrypted_backup" not in smoke.get("checks", []):
+            raise ValueError("The copied Windows 11 EXE did not exercise encrypted storage.")
     # Only these explicit non-runtime files go next to EXE. No source DB or docs archive.
     shutil.copytree(resources / "config/preview", artifact / "synthetic-data")
     shutil.copyfile(REPO / "docs/first-run-windows.md", artifact / "CTETE-NEJDRIVE.md")
@@ -114,6 +116,7 @@ def build(args):
     shutil.copyfile(REPO / "docs/correction-tracking.md", artifact / "correction-tracking.md")
     if not legacy:
         shutil.copyfile(REPO / "docs/windows11-preproduction-acceptance.md", artifact / "windows11-preproduction-acceptance.md")
+        shutil.copyfile(REPO / "docs/encrypted-storage.md", artifact / "encrypted-storage.md")
         shutil.copyfile(REPO / "packaging/configure-data-acl.ps1", artifact / "configure-data-acl.ps1")
         shutil.copytree(REPO / "packaging/windows11/acceptance-data", artifact / "synthetic-data" / "protocols")
     (artifact / "Spustit-ukazku.cmd").write_bytes((

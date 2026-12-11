@@ -12,6 +12,7 @@ excluded = ["PySide6", "shiboken6"] if legacy else ["PySide2", "shiboken2"]
 # Extra modern tools use models requiring Python 3.12. Shared GUI remains intact.
 if legacy:
     excluded += ["app.ui.main_window", "app.ui.definitions_page", "app.models"]
+    excluded += ["sqlcipher3", "cryptography", "app.ui.storage_setup", "app.core.encrypted_workspace"]
     excluded += ["PySide2." + m for m in ("QtBluetooth", "QtNfc", "QtPositioning", "QtMultimedia",
                  "QtMultimediaWidgets", "QtWebEngine", "QtWebEngineCore", "QtWebEngineWidgets", "QtQuick", "QtQml")]
 a = Analysis([str(repo / "app/__main__.py")], pathex=[str(repo)], binaries=[],

@@ -21,10 +21,11 @@ class ReceiptsDialog(QtWidgets.QDialog):
         context.setTextFormat(enum(QtCore.Qt, "TextFormat", "PlainText"))
         context.setWordWrap(True)
         layout.addWidget(context)
+        protection = "Databáze a zálohy jsou šifrované." if workspace.encrypted else "DB a zálohy nejsou šifrované."
         notice = QtWidgets.QLabel("DIS: přijetí do dalšího zpracování není potvrzení úplnosti měsíčního hlášení.\n"
             "cJMHZ: zobrazuje se stav hlášení uvedený v XML; výsledek jednotlivého podání se z něj neodvozuje.\n"
             "Původ ani podpis protokolu se neověřují. PDF a neznámé XML se ukládají jako nevyhodnocené přílohy.\n"
-            "Protokoly mohou obsahovat osobní údaje. DB a zálohy nejsou šifrované. Finální export zůstává blokovaný.")
+            "Protokoly mohou obsahovat osobní údaje. " + protection + " Finální export zůstává blokovaný.")
         notice.setWordWrap(True)
         layout.addWidget(notice)
         form = QtWidgets.QFormLayout()
@@ -153,6 +154,18 @@ class ReceiptsDialog(QtWidgets.QDialog):
     def save_selected(self):
         if not self.selected_receipt:
             self.status.setText("Nejprve vyberte uložený protokol.")
+            return
+        if self.workspace.encrypted:
+            box = QtWidgets.QMessageBox
+            yes, no = (enum(box, "StandardButton", name) for name in ("Yes", "No"))
+            if box.question(self, "Externí kopie protokolu", "Uložit čitelnou kopii do chráněné složky tohoto účtu?",
+                            yes | no, no) == yes:
+                try:
+                    path = save_original(self.workspace, self.organization_id, self.import_id, self.selected_receipt["id"])
+                    self.status.setText("Čitelný originál byl uložen do chráněné složky.")
+                    box.information(self, "Externí kopie protokolu", str(path))
+                except Exception:
+                    self.status.setText("Originál se nepodařilo uložit.")
             return
         extension = ".pdf" if self.selected_receipt["kind"] == "pdf_attachment" else ".xml"
         path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Originál může obsahovat osobní údaje – chráněné umístění", "protokol-" + self.selected_receipt["id"] + extension)

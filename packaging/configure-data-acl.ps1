@@ -53,26 +53,37 @@ $principals = @($account, $system)
 $sidType = [Security.Principal.SecurityIdentifier]
 $all = [Security.AccessControl.FileSystemRights]::FullControl
 $inheritAll = [Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit'
+$none = [Security.AccessControl.PropagationFlags]::None
+$allow = [Security.AccessControl.AccessControlType]::Allow
 
 if (-not $VerifyOnly) {
     try {
         foreach ($entry in $entries) {
+            $stage = 'read ACL'
+            $acl = Get-Acl -LiteralPath $entry.Path
             if ($entry.Directory) {
-                $acl = New-Object Security.AccessControl.DirectorySecurity
                 $inherit = $inheritAll
             } else {
-                $acl = New-Object Security.AccessControl.FileSecurity
                 $inherit = [Security.AccessControl.InheritanceFlags]::None
             }
-            $acl.SetOwner($account)
+            $stage = 'prepare ACL'
+            if ($acl.GetOwner($sidType).Value -notin @($account.Value, $system.Value)) {
+                $acl.SetOwner($account)
+            }
             $acl.SetAccessRuleProtection($true, $false)
+            foreach ($rule in @($acl.GetAccessRules($true, $false, $sidType))) {
+                $acl.PurgeAccessRules($rule.IdentityReference)
+            }
             foreach ($principal in $principals) {
-                $rule = New-Object Security.AccessControl.FileSystemAccessRule($principal, $all, $inherit, 'None', 'Allow')
+                $rule = [Security.AccessControl.FileSystemAccessRule]::new($principal, $all, $inherit, $none, $allow)
                 $acl.AddAccessRule($rule)
             }
+            $stage = 'write ACL'
             Set-Acl -LiteralPath $entry.Path -AclObject $acl
         }
-    } catch { throw 'ACL update failed or was partial. Keep the application closed and verify the data tree.' }
+    } catch {
+        throw ("ACL update failed at '{0}' ({1}). Keep the application closed and verify the data tree." -f $stage, $_.FullyQualifiedErrorId)
+    }
 }
 
 $allowed = @($account.Value, $system.Value)

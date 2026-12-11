@@ -49,6 +49,13 @@ jobs:
         with:
           python-version: '3.12.10'
           architecture: x64
+      - name: Check NTFS setup on a fresh synthetic directory
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'jmhz-acl-preflight'
+          & ./packaging/configure-data-acl.ps1 -DataRoot $root
+          Set-Content -LiteralPath (Join-Path $root 'synthetic.txt') -Value 'Synthetic ACL check'
+          & ./packaging/configure-data-acl.ps1 -DataRoot $root -VerifyOnly
       - name: Obtain the hash-locked Windows wheelhouse
         shell: pwsh
         run: |

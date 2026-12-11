@@ -141,7 +141,7 @@ def build(args):
         with ZipFile(args.wheelhouse / wheel) as archive:
             for name in ("LICENSE", "LICENSE.OpenSSL", "LICENSE.SQLCipher", "LICENSE.SQLite"):
                 entry, = [item for item in archive.namelist() if item.endswith("/licenses/" + name)]
-                (licenses / name).write_bytes(archive.read(entry))
+                (licenses / (name + ".txt")).write_bytes(archive.read(entry))
         shutil.copyfile(REPO / "packaging/configure-data-acl.ps1", artifact / "configure-data-acl.ps1")
         shutil.copytree(REPO / "packaging/windows11/acceptance-data", artifact / "synthetic-data" / "protocols")
     (artifact / "Spustit-ukazku.cmd").write_bytes((
@@ -179,5 +179,5 @@ if __name__ == "__main__":
     options.wheel_manifest = options.wheel_manifest.resolve()
     try:
         build(options)
-    except Exception:
-        parser.exit(2, "Windows test build failed; inspect command output and the exact acceptance prerequisites. No accepted EXE is claimed.\n")
+    except Exception as error:
+        parser.exit(2, f"Windows test build failed ({type(error).__name__}): {error}\n")

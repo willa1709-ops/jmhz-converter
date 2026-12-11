@@ -9,6 +9,8 @@ name = "JMHZ-Converter-Win7-x86" if legacy else "JMHZ-Converter-Win11-x64"
 staged = Path(os.environ["JMHZ_STAGE_DIR"]).resolve()
 if not (staged / "schemas/official/manifest.json").is_file():
     raise ValueError("Build with packaging/build_windows.py and verified staged XSD.")
+binding_metadata = [] if legacy else [(str(Path(source) / "METADATA"), target)
+                                      for source, target in copy_metadata("sqlcipher3")]
 excluded = ["PySide6", "shiboken6"] if legacy else ["PySide2", "shiboken2"]
 # Extra modern tools use models requiring Python 3.12. Shared GUI remains intact.
 if legacy:
@@ -18,7 +20,7 @@ if legacy:
                  "QtMultimediaWidgets", "QtWebEngine", "QtWebEngineCore", "QtWebEngineWidgets", "QtQuick", "QtQml")]
 a = Analysis([str(repo / "app/__main__.py")], pathex=[str(repo)], binaries=[],
              datas=[(str(staged / "schemas/official"), "schemas/official"),
-                    (str(staged / "config/preview"), "config/preview")] + ([] if legacy else copy_metadata("sqlcipher3")),
+                    (str(staged / "config/preview"), "config/preview")] + binding_metadata,
              # Upstream hook gates this support module on the PySide6 meta
              # distribution; Essentials-only installs still need enum operators.
              hiddenimports=["app.platforms.preview"] + ([] if legacy else ["PySide6.support.deprecated"]), hookspath=[], runtime_hooks=[],

@@ -164,6 +164,8 @@ def test_tracked_specs_collect_only_explicit_data_and_exclude_other_qt(tmp_path,
     targets = {target for source, target in captured["datas"]}
     if not legacy:
         metadata, = [name for name in targets if name.startswith("sqlcipher3-") and name.endswith(".dist-info")]
+        metadata_source, = [source for source, target in captured["datas"] if target == metadata]
+        assert Path(metadata_source).name == "METADATA"
         targets.remove(metadata)
     assert targets == {"schemas/official", "config/preview"}
     assert all(str(staged) in source for source, target in captured["datas"] if target in targets)

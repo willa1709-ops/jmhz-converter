@@ -55,6 +55,8 @@ jobs:
           $root = Join-Path $env:RUNNER_TEMP 'jmhz-acl-preflight'
           & ./packaging/configure-data-acl.ps1 -DataRoot $root
           Set-Content -LiteralPath (Join-Path $root 'synthetic.txt') -Value 'Synthetic ACL check'
+          python -c "from pathlib import Path; import sys; root = Path(sys.argv[1]) / 'python-private'; root.mkdir(mode=0o700); (root / 'nested.txt').write_text('Synthetic ACL check', encoding='utf-8')" $root
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & ./packaging/configure-data-acl.ps1 -DataRoot $root -VerifyOnly
           powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ./packaging/configure-data-acl.ps1 -DataRoot $root -VerifyOnly
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

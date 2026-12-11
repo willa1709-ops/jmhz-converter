@@ -57,7 +57,12 @@ $principals = @($account, $system)
 $allowed = @($account.Value, $system.Value)
 # Windows can assign the privileged Administrators group as owner to files
 # created by an elevated process. It receives no access rule from this script.
-$allowedOwners = $allowed + 'S-1-5-32-544'
+$administrators = 'S-1-5-32-544'
+$ownerRights = 'S-1-3-4'
+$allowedOwners = $allowed + $administrators
+# CPython mkdir(0700) sets an exact protected ACL of SYSTEM, Administrators,
+# and OWNER RIGHTS. A regular child may also inherit that ACL.
+$pythonAcl = @($system.Value, $administrators, $ownerRights)
 $sidType = [Security.Principal.SecurityIdentifier]
 $all = [Security.AccessControl.FileSystemRights]::FullControl
 $inheritAll = [Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit'
@@ -100,14 +105,18 @@ foreach ($entry in $entries) {
     if ($owner -notin $allowedOwners) { throw 'The data ACL has an unexpected owner.' }
     if ($entry.Path -eq $full -and -not $acl.AreAccessRulesProtected) { throw 'The data root still inherits access.' }
     $rules = @($acl.GetAccessRules($true, $true, $sidType))
+    $expected = $allowed
+    if ($entry.Path -ne $full -and $rules.IdentityReference.Value -contains $ownerRights) {
+        $expected = $pythonAcl
+    }
     foreach ($rule in $rules) {
-        if ($rule.IdentityReference.Value -notin $allowed -or $rule.AccessControlType -ne 'Allow') {
-            throw 'The data ACL grants access outside the approved application user and SYSTEM.'
+        if ($rule.IdentityReference.Value -notin $expected -or $rule.AccessControlType -ne 'Allow') {
+            throw 'The data ACL grants access outside the approved application or CPython permissions.'
         }
     }
-    foreach ($principal in $principals) {
+    foreach ($sid in $expected) {
         $fullRules = @($rules | Where-Object {
-            $_.IdentityReference.Value -eq $principal.Value -and
+            $_.IdentityReference.Value -eq $sid -and
             $_.FileSystemRights -eq $all -and $_.PropagationFlags -eq 'None' -and
             (-not $entry.Directory -or $_.InheritanceFlags -eq $inheritAll)
         })

@@ -232,3 +232,28 @@ def test_migration_protects_auxiliary_database_blobs(tmp_path, protection):
     assert PERSON not in (vault.root / definitions).read_bytes()
     config = "config.sqlite3"
     assert Store(vault.root / config, vault.auxiliary_key(config)).load_profile(profile.name) == profile
+
+
+def test_window_exports_xml_only_after_confirmation(tmp_path, protection, monkeypatch):
+    from app.ui.organizations_window import OrganizationsWindow
+    from app.ui.qt_compat import QtWidgets, dispose_window, enum
+
+    legacy, org, _, _, imported, draft = workspace_case(tmp_path / "source")
+    vault, _ = activate(legacy.root, tmp_path / "keys", protection)
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    window = OrganizationsWindow(workspace=vault)
+    try:
+        window.period.setText(imported.period.iso)
+        window.select_organization(org.id)
+        window.draft_id = draft
+        message = QtWidgets.QMessageBox
+        monkeypatch.setattr(message, "question", lambda *args: enum(message, "StandardButton", "No"))
+        window.write_draft()
+        assert not vault.export_root.exists()
+        monkeypatch.setattr(message, "question", lambda *args: enum(message, "StandardButton", "Yes"))
+        monkeypatch.setattr(window, "workflow_message", lambda *args: None)
+        window.write_draft()
+        copy, = vault.export_root.rglob("*.draft.xml")
+        assert copy.read_bytes() == vault.draft_bytes(org.id, imported.id, draft)
+    finally:
+        dispose_window(window)

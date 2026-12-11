@@ -50,6 +50,10 @@ $account = [Security.Principal.WindowsIdentity]::GetCurrent().User
 $system = New-Object Security.Principal.SecurityIdentifier('S-1-5-18')
 if ($account.Value -eq $system.Value) { throw 'Run this command as the intended application user.' }
 $principals = @($account, $system)
+$allowed = @($account.Value, $system.Value)
+# Windows can assign the privileged Administrators group as owner to files
+# created by an elevated process. It receives no access rule from this script.
+$allowedOwners = $allowed + 'S-1-5-32-544'
 $sidType = [Security.Principal.SecurityIdentifier]
 $all = [Security.AccessControl.FileSystemRights]::FullControl
 $inheritAll = [Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit'
@@ -67,7 +71,7 @@ if (-not $VerifyOnly) {
                 $inherit = [Security.AccessControl.InheritanceFlags]::None
             }
             $stage = 'prepare ACL'
-            if ($acl.GetOwner($sidType).Value -notin @($account.Value, $system.Value)) {
+            if ($acl.GetOwner($sidType).Value -notin $allowedOwners) {
                 $acl.SetOwner($account)
             }
             $acl.SetAccessRuleProtection($true, $false)
@@ -86,13 +90,11 @@ if (-not $VerifyOnly) {
     }
 }
 
-$allowed = @($account.Value, $system.Value)
 foreach ($entry in $entries) {
     $acl = Get-Acl -LiteralPath $entry.Path
     $owner = $acl.GetOwner($sidType).Value
-    if ($owner -notin $allowed -or ($entry.Path -eq $full -and -not $acl.AreAccessRulesProtected)) {
-        throw 'The data ACL has an unexpected owner or the root still inherits access.'
-    }
+    if ($owner -notin $allowedOwners) { throw 'The data ACL has an unexpected owner.' }
+    if ($entry.Path -eq $full -and -not $acl.AreAccessRulesProtected) { throw 'The data root still inherits access.' }
     $rules = @($acl.GetAccessRules($true, $true, $sidType))
     foreach ($rule in $rules) {
         if ($rule.IdentityReference.Value -notin $allowed -or $rule.AccessControlType -ne 'Allow') {
